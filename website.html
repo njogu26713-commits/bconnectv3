@@ -2232,6 +2232,18 @@
     .bc-arc-1 { animation:bc-rot-cw  2.4s linear infinite; transform-origin:50% 50%; transform-box:view-box; }
     .bc-arc-2 { animation:bc-rot-ccw 1.7s linear infinite; transform-origin:50% 50%; transform-box:view-box; }
     .bc-arc-3 { animation:bc-rot-cw  3.2s linear infinite; transform-origin:50% 50%; transform-box:view-box; }
+
+    /* Home-page visual rule: use one consistent corner radius everywhere. */
+    *, *::before, *::after { border-radius: 5px !important; }
+
+    /* Home-page card layout rule: keep the space between cards compact and consistent. */
+    .mc-track,
+    .featured-row,
+    .quick-actions,
+    .user-actions,
+    .listings,
+    .ts-items-row,
+    .overview-grid { gap: 4px !important; }
   </style>
 <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
 <link rel="stylesheet" href="/theme.css">
