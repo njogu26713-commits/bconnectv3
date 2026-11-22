@@ -10201,6 +10201,34 @@ app.post('/api/seller/products', requireAuth, async (req, res) => {
       );
     } catch (_) {}
 
+    // Notify the seller and admins after the listing has been stored.
+    // Notification failures must never turn a successful submission into an error.
+    try {
+      const listingLabel = listingType === 'service' ? 'service' : listingType === 'housing' ? 'property' : 'product';
+      await db.collection('notifications').insertOne({
+        user_id: sellerId,
+        role: 'seller',
+        type: 'submission',
+        title: 'Listing Submitted for Approval',
+        message: `Your ${listingLabel} "${product.title}" has been submitted and is waiting for admin approval.`,
+        data: { item_id: result.insertedId.toString(), listing_type: listingType },
+        read: false,
+        created_at: now
+      });
+
+      await db.collection('notifications').insertOne({
+        role: 'admin',
+        type: 'submission',
+        title: 'New Listing Pending Approval',
+        message: `${req.user.name || req.user.full_name || req.user.email || 'A seller'} submitted a ${listingLabel}: "${product.title}".`,
+        data: { item_id: result.insertedId.toString(), listing_type: listingType, seller_id: sellerId },
+        read: false,
+        created_at: now
+      });
+    } catch (notificationError) {
+      console.error('Listing submission notification error:', notificationError);
+    }
+
     return res.status(201).json({ success: true, product: { ...product, _id: result.insertedId } });
   } catch (err) {
     console.error('Seller add product error:', err);
