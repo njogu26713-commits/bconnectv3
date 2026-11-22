@@ -16,7 +16,13 @@
        .welcome-options, .rent-options, .svc-meta-grid, .modal-features,
        .modal-pills, .modal-cta-group, .subcat-scroll-row, .features-strip,
        .form-row, .vc-fields-row, .pm-img-row, .pm-btn-row, .pm-qty-row,
-       .pm-rating-row, .pm-price-row, .actions, .hb-actions) {
+       .pm-rating-row, .pm-price-row, .actions, .hb-actions,
+       .seller-entry-options, .pd-page, .variants-grid, .vstrip, .pkg-row,
+       .faq-item, .pm-trust-row, .pm-features, .pm-highlights,
+       .pm-cat-chips, .pm-size-row, .pm-go-colors, .pm-color-dots,
+       .pm-vstrip-row, .pm-seller, .qty-row, .trust-strip, .nearby-scroll,
+       .nearby-skel-row, .modal-inner, .smart-filters, .filter-bar,
+       .page-tabs, .main-hero-stats) {
   gap: 4px !important;
 }
 
