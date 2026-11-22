@@ -236,6 +236,11 @@
   .tbl tbody tr:focus-within td { background:#eff6ff; }
   .tbl .empty-state { min-width:240px; white-space:normal; }
   .tbl td .btn { vertical-align:middle; }
+  .admin-table-wrap { width:100%; overflow-x:auto; border:1px solid #e2e8f0; border-radius:5px; background:#fff; }
+  .admin-table-wrap .tbl { min-width:900px; }
+  .table-subtext, .table-muted { color:#64748b; font-size:11px; }
+  .inline-detail-row td { background:#f8fafc !important; border-bottom:1px solid #e2e8f0 !important; }
+  .inline-detail-row .tbl { min-width:680px; }
   .stat-card:has(.tbl) > div { scrollbar-color:#cbd5e1 transparent; scrollbar-width:thin; }
   .stat-card:has(.tbl) > div::-webkit-scrollbar { height:8px; }
   .stat-card:has(.tbl) > div::-webkit-scrollbar-thumb { background:#cbd5e1; border-radius:5px; }
@@ -2666,41 +2671,16 @@ async function loadBuyers() {
 function renderBuyers(list) {
   const el = document.getElementById('buyers-list');
   if (!list.length) {
-    el.innerHTML = '<div class="stat-card empty-state"><div class="icon"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#9ca3af" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 002 1.61h9.72a2 2 0 001.95-1.57l1.65-9.43H6"/></svg></div><p>No buyers registered yet. Users register as buyers when they make a purchase.</p></div>';
+    el.innerHTML = '<div class="stat-card empty-state"><div class="icon"></div><p>No buyers registered yet. Users register as buyers when they make a purchase.</p></div>';
     return;
   }
-  el.innerHTML = list.map(b => {
+  el.innerHTML = `<div class="admin-table-wrap"><table class="tbl"><thead><tr><th>Buyer</th><th>Contact</th><th>Orders</th><th>Total spent</th><th>Joined</th><th>Status</th><th>Actions</th></tr></thead><tbody>${list.map(b => {
     const name = b.full_name || b.name || '—';
-    const initials = name !== '—' ? name[0].toUpperCase() : '?';
     const joined = dt(b.created_at || b.createdAt);
     const isBanned = b.status === 'banned';
     return `
-    <div class="stat-card" style="padding:0;overflow:hidden">
-      <div style="padding:14px 20px;background:linear-gradient(90deg,#f0fdf4,#fff);border-bottom:2px solid #a7f3d0;display:flex;align-items:center;gap:14px;flex-wrap:wrap">
-        <div style="width:46px;height:46px;border-radius:50%;background:linear-gradient(135deg,#10b981,#059669);display:flex;align-items:center;justify-content:center;color:#fff;font-size:20px;font-weight:800;flex-shrink:0">${initials}</div>
-        <div style="flex:1;min-width:0">
-          <div style="font-size:16px;font-weight:800;color:#111827">${name}</div>
-          <div style="font-size:12px;color:#6b7280;margin-top:2px">${b.email || '—'}${b.phone ? ' · ' + b.phone : ''}</div>
-        </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-          ${badge('buyer','green')}
-          ${b.orderCount ? badge(b.orderCount + ' order' + (b.orderCount===1?'':'s'), 'blue') : ''}
-          ${b.totalSpent > 0 ? `<span style="background:#dcfce7;color:#15803d;padding:3px 10px;border-radius:20px;font-size:12px;font-weight:700">${money(b.totalSpent)} spent</span>` : ''}
-          <span style="font-size:11px;color:#9ca3af">Joined ${joined}</span>
-          ${isBanned ? badge('Banned','red') : ''}
-        </div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap">
-          <button class="btn btn-sm btn-blue" id="buy-btn-${b._id}" onclick="toggleBuyerOrders('${b._id}','${name.replace(/'/g,"\\'")}',this)" title="View their orders">View Orders ›</button>
-          ${isBanned
-            ? `<button class="btn btn-sm btn-success" onclick="setUserStatus('${b._id}','active');loadBuyers()">Unban</button>`
-            : `<button class="btn btn-sm btn-gray" onclick="setUserStatus('${b._id}','banned');setTimeout(loadBuyers,600)" style="background:#fef3c7;color:#0d1f4e">Ban</button>`}
-          <button class="btn btn-sm btn-danger" onclick="deleteUser('${b._id}','${(b.email||'buyer').replace(/'/g,"\\'")}');setTimeout(loadBuyers,600)">Delete</button>
-        </div>
-      </div>
-      <!-- Inline orders panel -->
-      <div id="buy-orders-${b._id}" style="display:none;border-top:1px solid #e5e7eb;background:#fff"></div>
-    </div>`;
-  }).join('');
+    <tr><td><b>${name}</b></td><td>${b.email || '—'}${b.phone ? `<div class="table-subtext">${b.phone}</div>` : ''}</td><td>${badge(b.orderCount || 0,'blue')}</td><td style="color:#059669;font-weight:700">${b.totalSpent > 0 ? money(b.totalSpent) : '—'}</td><td class="table-muted">${joined}</td><td>${isBanned ? badge('Banned','red') : badge('Active','green')}</td><td><button class="btn btn-sm btn-blue" id="buy-btn-${b._id}" onclick="toggleBuyerOrders('${b._id}','${name.replace(/'/g,"\\'")}',this)">Orders</button> ${isBanned ? `<button class="btn btn-sm btn-success" onclick="setUserStatus('${b._id}','active');loadBuyers()">Unban</button>` : `<button class="btn btn-sm btn-gray" onclick="setUserStatus('${b._id}','banned');setTimeout(loadBuyers,600)" style="background:#fef3c7;color:#0d1f4e">Ban</button>`} <button class="btn btn-sm btn-danger" onclick="deleteUser('${b._id}','${(b.email||'buyer').replace(/'/g,"\\'")}');setTimeout(loadBuyers,600)">Delete</button></td></tr><tr class="inline-detail-row"><td colspan="7" style="padding:0"><div id="buy-orders-${b._id}" style="display:none;background:#f8fafc"></div></td></tr>`;
+  }).join('')}</tbody></table></div>`;
 }
 
 async function toggleBuyerOrders(buyerId, buyerName, btn) {
@@ -2767,53 +2747,16 @@ async function loadTenantsMgmt() {
 function renderTenantsMgmt(list) {
   const el = document.getElementById('tenants-mgmt-list');
   if (!list.length) {
-    el.innerHTML = '<div class="stat-card empty-state"><div class="icon"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#9ca3af" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 11-7.778 7.778 5.5 5.5 0 017.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg></div><p>No tenants registered yet</p></div>';
+    el.innerHTML = '<div class="stat-card empty-state"><div class="icon"></div><p>No tenants registered yet</p></div>';
     return;
   }
-  el.innerHTML = list.map(t => {
+  el.innerHTML = `<div class="admin-table-wrap"><table class="tbl"><thead><tr><th>Tenant</th><th>Contact</th><th>Linked properties</th><th>Rent paid</th><th>Joined</th><th>Status</th><th>Actions</th></tr></thead><tbody>${list.map(t => {
     const hasLinks = t.linkedProperties && t.linkedProperties.length > 0;
     const totalPaid = (t.linkedProperties||[]).reduce((s,p)=>s+(p.totalPaid||0),0);
+    const properties = (t.linkedProperties||[]).map(p => `${p.propertyName || '—'}${p.propertyCode ? ` <span class="table-subtext">(${p.propertyCode})</span>` : ''}`).join('<br>') || '—';
     return `
-    <div class="tenant-card stat-card" style="padding:0;overflow:hidden">
-      <div style="padding:14px 20px;background:#f8fafc;border-bottom:1px solid #e5e7eb;display:flex;align-items:center;gap:14px;flex-wrap:wrap">
-        <div style="width:42px;height:42px;border-radius:50%;background:linear-gradient(135deg,#2d53b8,#1e3a8a);display:flex;align-items:center;justify-content:center;color:#fff;font-size:18px;font-weight:800;flex-shrink:0">${(t.fullName||'?')[0].toUpperCase()}</div>
-        <div style="flex:1">
-          <b style="font-size:15px;color:#111827">${t.fullName}</b>
-          <div style="font-size:12px;color:#6b7280">${t.email} ${t.phone ? '· ' + t.phone : ''}</div>
-        </div>
-        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-          <span style="font-size:12px;color:#6b7280">Joined ${dt(t.createdAt)}</span>
-          ${totalPaid > 0 ? `<span style="background:#dcfce7;color:#15803d;padding:3px 10px;border-radius:20px;font-size:12px;font-weight:700">KSh ${Number(totalPaid).toLocaleString('en-KE')} paid</span>` : ''}
-          ${badge(hasLinks ? 'Linked' : 'No Property', hasLinks ? 'green' : 'gray')}
-        </div>
-        <div style="display:flex;gap:6px">
-          <button class="btn btn-sm btn-gray" onclick="setUserStatus('${t._id}','banned');setTimeout(loadTenantsMgmt,600)" style="background:#fef3c7;color:#0d1f4e">Ban</button>
-          <button class="btn btn-sm btn-danger" onclick="deleteUser('${t._id}','${(t.email||'tenant').replace(/'/g,"\\'")}');setTimeout(loadTenantsMgmt,600)">Delete</button>
-        </div>
-      </div>
-      ${hasLinks
-        ? `<div style="overflow-x:auto">
-            <table class="tbl" style="margin:0">
-              <thead><tr><th>Property</th><th>Code</th><th>Landlord</th><th>Monthly Rent</th><th>Payments</th><th>Total Paid</th><th>Last Payment</th><th>Status</th></tr></thead>
-              <tbody>
-                ${t.linkedProperties.map(lp => `
-                <tr>
-                  <td><b>${lp.propertyName}</b></td>
-                  <td><code style="background:#f3f4f6;padding:2px 6px;border-radius:4px;font-size:11px">${lp.propertyCode}</code></td>
-                  <td><div style="font-weight:700">${lp.landlordName}</div><div style="font-size:11px;color:#6b7280">${lp.landlordEmail}</div></td>
-                  <td style="color:#059669;font-weight:700">KSh ${Number(lp.monthlyRent||0).toLocaleString('en-KE')}</td>
-                  <td style="text-align:center">${badge(lp.paymentsCount,'blue')}</td>
-                  <td style="color:#059669;font-weight:700">KSh ${Number(lp.totalPaid||0).toLocaleString('en-KE')}</td>
-                  <td style="color:#9ca3af;font-size:12px">${lp.lastPayment ? dt(lp.lastPayment) : '—'}</td>
-                  <td>${badge(lp.status||'active',lp.status==='active'?'green':'gray')}</td>
-                </tr>`).join('')}
-              </tbody>
-            </table>
-          </div>`
-        : `<div style="padding:16px 22px;color:#9ca3af;font-size:13px">No property linked yet</div>`
-      }
-    </div>`;
-  }).join('');
+    <tr><td><b>${t.fullName || '—'}</b></td><td>${t.email || '—'}${t.phone ? `<div class="table-subtext">${t.phone}</div>` : ''}</td><td>${properties}</td><td style="color:#059669;font-weight:700">${totalPaid ? money(totalPaid) : '—'}</td><td class="table-muted">${dt(t.createdAt)}</td><td>${badge(hasLinks ? 'Linked' : 'No property', hasLinks ? 'green' : 'gray')}</td><td><button class="btn btn-sm btn-gray" onclick="setUserStatus('${t._id}','banned');setTimeout(loadTenantsMgmt,600)" style="background:#fef3c7;color:#0d1f4e">Ban</button> <button class="btn btn-sm btn-danger" onclick="deleteUser('${t._id}','${(t.email||'tenant').replace(/'/g,"\\'")}');setTimeout(loadTenantsMgmt,600)">Delete</button></td></tr>`;
+  }).join('')}</tbody></table></div>`;
 }
 
 function filterTenantsMgmt() {
@@ -2938,38 +2881,15 @@ async function loadOrganizers() {
 function renderOrganizers(list) {
   const el = document.getElementById('organizers-list');
   if (!list.length) {
-    el.innerHTML = '<div class="stat-card empty-state"><div class="icon"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#9ca3af" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18v-6a9 9 0 0118 0v6"/><path d="M21 19a2 2 0 01-2 2h-1a2 2 0 01-2-2v-3a2 2 0 012-2h3z"/><path d="M3 19a2 2 0 002 2h1a2 2 0 002-2v-3a2 2 0 00-2-2H3z"/></svg></div><p>No event organizers registered yet. They sign up via the organizer portal.</p></div>';
+    el.innerHTML = '<div class="stat-card empty-state"><div class="icon"></div><p>No event organizers registered yet. They sign up via the organizer portal.</p></div>';
     return;
   }
-  el.innerHTML = list.map(o => {
+  el.innerHTML = `<div class="admin-table-wrap"><table class="tbl"><thead><tr><th>Organizer</th><th>Contact</th><th>Events</th><th>Tickets sold</th><th>Joined</th><th>Status</th><th>Actions</th></tr></thead><tbody>${list.map(o => {
     const name = o.full_name || o.name || '—';
-    const initials = name !== '—' ? name[0].toUpperCase() : '?';
     const isBanned = o.status === 'banned';
     return `
-    <div class="stat-card" style="padding:0;overflow:hidden">
-      <div style="padding:14px 20px;background:linear-gradient(90deg,#fdf2f8,#fff);border-bottom:2px solid #f9a8d4;display:flex;align-items:center;gap:14px;flex-wrap:wrap">
-        <div style="width:46px;height:46px;border-radius:50%;background:linear-gradient(135deg,#1e3a8a,#162d6e);display:flex;align-items:center;justify-content:center;color:#fff;font-size:20px;font-weight:800;flex-shrink:0">${initials}</div>
-        <div style="flex:1;min-width:0">
-          <div style="font-size:16px;font-weight:800;color:#111827">${name}</div>
-          <div style="font-size:12px;color:#6b7280;margin-top:2px">${o.email||'—'}${o.phone?' · '+o.phone:''}</div>
-        </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-          ${badge('organizer','red')}
-          ${o.eventCount ? badge(o.eventCount + ' event'+(o.eventCount===1?'':'s'),'purple') : badge('0 events','gray')}
-          ${o.ticketsSold ? `<span style="background:#fef9c3;color:#a16207;padding:3px 10px;border-radius:20px;font-size:12px;font-weight:700">${o.ticketsSold} tickets sold</span>` : ''}
-          <span style="font-size:11px;color:#9ca3af">Joined ${dt(o.created_at||o.createdAt)}</span>
-          ${isBanned ? badge('Banned','red') : ''}
-        </div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap">
-          <button class="btn btn-sm btn-blue" onclick="showSection('events')" title="View all events">Events</button>
-          ${isBanned
-            ? `<button class="btn btn-sm btn-success" onclick="setUserStatus('${o._id}','active');setTimeout(loadOrganizers,600)">Unban</button>`
-            : `<button class="btn btn-sm btn-gray" onclick="setUserStatus('${o._id}','banned');setTimeout(loadOrganizers,600)" style="background:#fef3c7;color:#0d1f4e">Ban</button>`}
-          <button class="btn btn-sm btn-danger" onclick="deleteUser('${o._id}','${(o.email||'organizer').replace(/'/g,"\\'")}');setTimeout(loadOrganizers,600)">Delete</button>
-        </div>
-      </div>
-    </div>`;
-  }).join('');
+    <tr><td><b>${name}</b></td><td>${o.email||'—'}${o.phone ? `<div class="table-subtext">${o.phone}</div>` : ''}</td><td>${badge(o.eventCount || 0,'purple')}</td><td>${o.ticketsSold || 0}</td><td class="table-muted">${dt(o.created_at||o.createdAt)}</td><td>${isBanned ? badge('Banned','red') : badge('Active','green')}</td><td><button class="btn btn-sm btn-blue" onclick="showSection('events')">Events</button> ${isBanned ? `<button class="btn btn-sm btn-success" onclick="setUserStatus('${o._id}','active');setTimeout(loadOrganizers,600)">Unban</button>` : `<button class="btn btn-sm btn-gray" onclick="setUserStatus('${o._id}','banned');setTimeout(loadOrganizers,600)" style="background:#fef3c7;color:#0d1f4e">Ban</button>`} <button class="btn btn-sm btn-danger" onclick="deleteUser('${o._id}','${(o.email||'organizer').replace(/'/g,"\\'")}');setTimeout(loadOrganizers,600)">Delete</button></td></tr>`;
+  }).join('')}</tbody></table></div>`;
 }
 
 function renderOrgSubmissions(list) {
@@ -3728,85 +3648,17 @@ function renderLandlords(list) {
       '<div class="stat-card empty-state"><div class="icon"></div><p>No landlords registered yet</p></div>';
     return;
   }
-
-  document.getElementById('landlords-list').innerHTML = list.map(ll => `
-    <div class="landlord-block stat-card" style="padding:0;overflow:hidden">
-
-      <!-- Landlord header -->
-      <div style="padding:16px 22px;background:linear-gradient(90deg,#f5f3ff,#fff);border-bottom:2px solid #dbeafe;display:flex;align-items:center;gap:16px;flex-wrap:wrap">
-        <div style="width:52px;height:52px;border-radius:50%;background:linear-gradient(135deg,#1e3a8a,#1e3a8a);display:flex;align-items:center;justify-content:center;color:#fff;font-size:22px;font-weight:800;flex-shrink:0">
-          ${(ll.fullName || '?')[0].toUpperCase()}
-        </div>
-        <div style="flex:1;min-width:0">
-          <div style="font-size:17px;font-weight:800;color:#111827">${ll.fullName}</div>
-          <div style="font-size:12px;color:#6b7280;margin-top:2px">${ll.email}${ll.phone ? ' &nbsp;·&nbsp; ' + ll.phone : ''}</div>
-        </div>
-        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
-          ${badge(ll.totalProperties + ' Propert' + (ll.totalProperties === 1 ? 'y' : 'ies'), 'blue')}
-          ${badge(ll.totalTenants + ' Tenant' + (ll.totalTenants === 1 ? '' : 's'), 'purple')}
-          ${ll.totalRevenue > 0 ? `<span style="background:#dcfce7;color:#15803d;padding:4px 12px;border-radius:20px;font-size:12px;font-weight:700">KSh ${Number(ll.totalRevenue).toLocaleString('en-KE')} collected</span>` : ''}
-          ${ll.currentBalance > 0 ? `<span style="background:#eff6ff;color:#1e3a8a;padding:4px 12px;border-radius:20px;font-size:12px;font-weight:700">Balance: KSh ${Number(ll.currentBalance).toLocaleString('en-KE')}</span>` : ''}
-          ${ll.totalWithdrawn > 0 ? `<span style="background:#fef9c3;color:#713f12;padding:4px 12px;border-radius:20px;font-size:12px;font-weight:700">Withdrawn: KSh ${Number(ll.totalWithdrawn).toLocaleString('en-KE')}</span>` : ''}
-          ${(() => { const st = String(ll.verificationStatus || 'pending').toLowerCase(); const approved = st === 'approved' || st === 'verified'; const rejected = st === 'rejected'; return `<span style="background:${approved ? '#dcfce7' : rejected ? '#fee2e2' : '#fef3c7'};color:${approved ? '#166534' : rejected ? '#991b1b' : '#92400e'};padding:4px 12px;border-radius:20px;font-size:12px;font-weight:800">Portal: ${approved ? 'Verified' : rejected ? 'Rejected' : 'Pending verification'}</span>${!approved ? `<button class="btn btn-sm btn-success" onclick="setLandlordVerification('${ll._id}','approve')">Approve portal</button>` : ''}${!rejected ? `<button class="btn btn-sm btn-danger" onclick="setLandlordVerification('${ll._id}','reject')">Revoke</button>` : ''}`; })()}
-          <span style="font-size:11px;color:#9ca3af">Joined ${dt(ll.createdAt)}</span>
-        </div>
-      </div>
-
-      <!-- Properties -->
-      ${ll.properties.length === 0
-        ? `<div style="padding:20px 24px;color:#9ca3af;font-size:13px;font-style:italic">No properties added yet</div>`
-        : ll.properties.map(prop => `
-          <div style="border-bottom:1px solid #f3f4f6;">
-            <!-- Property header row -->
-            <div style="padding:12px 22px;display:flex;align-items:center;gap:14px;flex-wrap:wrap;background:#fafafa">
-              <span style="font-size:16px"></span>
-              <div style="flex:1;min-width:0">
-                <span style="font-size:14px;font-weight:700;color:#1e3a8a">${prop.name}</span>
-                ${prop.location ? `<span style="font-size:12px;color:#9ca3af;margin-left:8px"> ${prop.location}</span>` : ''}
-              </div>
-              <code style="background:#dbeafe;color:#162d6e;padding:4px 12px;border-radius:8px;font-size:13px;font-weight:700;letter-spacing:1px">${prop.code}</code>
-              ${badge(prop.type, 'blue')}
-              ${prop.units ? `<span style="font-size:12px;color:#6b7280">${prop.units} units</span>` : ''}
-              ${prop.propRevenue > 0 ? `<span style="font-size:12px;color:#059669;font-weight:700">KSh ${Number(prop.propRevenue).toLocaleString('en-KE')} collected</span>` : ''}
-              ${badge(prop.status || 'active', prop.status === 'active' ? 'green' : 'gray')}
-            </div>
-
-            <!-- Tenants table for this property -->
-            ${prop.tenants.length === 0
-              ? `<div style="padding:10px 22px 14px 50px;color:#9ca3af;font-size:12px;font-style:italic">No tenants linked to this property yet</div>`
-              : `<div style="overflow-x:auto">
-                  <table class="tbl" style="margin:0">
-                    <thead>
-                      <tr style="background:#f9f5ff">
-                        <th style="padding-left:50px">Tenant</th>
-                        <th>Email</th>
-                        <th>Phone</th>
-                        <th>Monthly Rent</th>
-                        <th>Payments</th>
-                        <th>Total Paid</th>
-                        <th>Last Payment</th>
-                        <th>Status</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      ${prop.tenants.map(t => `
-                        <tr>
-                          <td style="padding-left:50px;font-weight:700;color:#111827">${t.fullName}</td>
-                          <td style="color:#6b7280;font-size:12px">${t.email}</td>
-                          <td style="color:#6b7280;font-size:12px">${t.phone || '—'}</td>
-                          <td style="color:#1e3a8a;font-weight:700">KSh ${Number(t.monthlyRent||0).toLocaleString('en-KE')}</td>
-                          <td style="text-align:center">${badge(t.paymentsCount, 'blue')}</td>
-                          <td style="color:#059669;font-weight:700">KSh ${Number(t.totalPaid||0).toLocaleString('en-KE')}</td>
-                          <td style="color:#9ca3af;font-size:12px">${t.lastPayment ? dt(t.lastPayment) : '—'}</td>
-                          <td>${badge(t.status || 'active', t.status === 'active' ? 'green' : 'gray')}</td>
-                        </tr>`).join('')}
-                    </tbody>
-                  </table>
-                </div>`
-            }
-          </div>`).join('')
-      }
-    </div>`).join('');
+  const rows = [];
+  list.forEach(ll => {
+    const st = String(ll.verificationStatus || 'pending').toLowerCase();
+    const approved = st === 'approved' || st === 'verified';
+    const rejected = st === 'rejected';
+    const portal = `${badge(approved ? 'Verified' : rejected ? 'Rejected' : 'Pending', approved ? 'green' : rejected ? 'red' : 'yellow')} ${!approved ? `<button class="btn btn-sm btn-success" onclick="setLandlordVerification('${ll._id}','approve')">Approve</button>` : ''} ${!rejected ? `<button class="btn btn-sm btn-danger" onclick="setLandlordVerification('${ll._id}','reject')">Revoke</button>` : ''}`;
+    const properties = ll.properties || [];
+    const source = properties.length ? properties : [{ name:'—', location:'—', code:'—', type:'—', units:0, propRevenue:0, status:'—', tenants:[] }];
+    source.forEach(prop => rows.push(`<tr><td><b>${ll.fullName || '—'}</b><div class="table-subtext">${ll.email || '—'}${ll.phone ? ` · ${ll.phone}` : ''}</div></td><td><b>${prop.name}</b><div class="table-subtext">${prop.location || '—'} · ${prop.code || '—'}</div></td><td>${badge(prop.type || '—','blue')}</td><td>${prop.units || 0}</td><td>${prop.tenants?.length || 0}</td><td style="color:#059669;font-weight:700">${ll.totalRevenue > 0 ? money(ll.totalRevenue) : '—'}</td><td>${portal}</td><td class="table-muted">${dt(ll.createdAt)}</td></tr>`));
+  });
+  document.getElementById('landlords-list').innerHTML = `<div class="admin-table-wrap"><table class="tbl"><thead><tr><th>Landlord</th><th>Property</th><th>Type</th><th>Units</th><th>Tenants</th><th>Revenue</th><th>Portal access</th><th>Joined</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
 }
 
 async function setLandlordVerification(id, action) {
@@ -3988,45 +3840,16 @@ function renderSellers(list) {
     el.innerHTML = '<div class="stat-card empty-state"><div class="icon"></div><p>No sellers registered yet</p></div>';
     return;
   }
-  el.innerHTML = list.map(s => {
+  el.innerHTML = `<div class="admin-table-wrap"><table class="tbl"><thead><tr><th>Seller</th><th>Contact</th><th>Listings</th><th>Sales</th><th>Earned</th><th>Balance</th><th>Joined</th><th>Actions</th></tr></thead><tbody>${list.map(s => {
     const sid    = String(s._id || s.id || '');
     const name   = s.fullName || s.name || s.full_name || '—';
     const email  = s.email || '—';
     const phone  = s.phone || '';
     const joined = s.created_at ? dt(s.created_at) : (s.createdAt ? dt(s.createdAt) : '—');
     const listings = s.productCount || 0;
-    const initials  = name !== '—' ? name[0].toUpperCase() : '?';
     return `
-    <div class="stat-card" style="padding:0;overflow:hidden" id="seller-card-${sid}">
-      <div style="padding:16px 22px;background:linear-gradient(90deg,#f0f9ff,#fff);border-bottom:2px solid #bae6fd;display:flex;align-items:center;gap:16px;flex-wrap:wrap">
-        <div style="width:50px;height:50px;border-radius:50%;background:linear-gradient(135deg,#0ea5e9,#0284c7);display:flex;align-items:center;justify-content:center;color:#fff;font-size:20px;font-weight:800;flex-shrink:0">${initials}</div>
-        <div style="flex:1;min-width:0">
-          <div style="font-size:16px;font-weight:800;color:#111827">${name}</div>
-          <div style="font-size:12px;color:#6b7280;margin-top:2px">${email}${phone ? ' &nbsp;·&nbsp; ' + phone : ''}</div>
-        </div>
-        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
-          ${badge(listings + ' Listing' + (listings === 1 ? '' : 's'), 'blue')}
-          ${badge('seller', 'blue')}
-          ${s.orderCount ? badge(s.orderCount + ' sale' + (s.orderCount===1?'':'s'), 'green') : ''}
-          ${s.totalEarnings > 0 ? `<span style="background:#dcfce7;color:#15803d;padding:3px 10px;border-radius:20px;font-size:12px;font-weight:700">${money(s.totalEarnings)} earned</span>` : ''}
-          ${s.currentBalance > 0 ? `<span style="background:#eff6ff;color:#1e3a8a;padding:3px 10px;border-radius:20px;font-size:12px;font-weight:700">Balance: ${money(s.currentBalance)}</span>` : ''}
-          ${s.totalWithdrawn > 0 ? `<span style="background:#fef9c3;color:#713f12;padding:3px 10px;border-radius:20px;font-size:12px;font-weight:700">Withdrawn: ${money(s.totalWithdrawn)}</span>` : ''}
-          <span style="font-size:11px;color:#9ca3af">Joined ${joined}</span>
-        </div>
-      </div>
-      <div style="padding:12px 22px;background:#f8fafc;display:flex;align-items:center;gap:12px">
-        <span style="font-size:13px;color:#374151;display:flex;align-items:center;gap:5px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#0284c7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 00-1-1.73l-7-4a2 2 0 00-2 0l-7 4A2 2 0 003 8v8a2 2 0 001 1.73l7 4a2 2 0 002 0l7-4A2 2 0 0021 16z"/></svg> Total listings: <strong style="color:#0284c7">${listings}</strong></span>
-        <span style="margin-left:auto;display:flex;gap:6px">
-          <button id="sel-btn-${sid}" class="btn btn-blue btn-sm" onclick="toggleSellerListings('${sid}','${name.replace(/'/g,"\\'")}', this)" style="font-size:12px">View Listings ›</button>
-          <button id="sel-sales-btn-${sid}" class="btn btn-sm" onclick="toggleSellerSales('${sid}','${name.replace(/'/g,"\\'")}',this)" style="font-size:12px;background:#dcfce7;color:#166534;border:1px solid #a7f3d0">View Sales ›</button>
-        </span>
-      </div>
-      <!-- Inline listings panel (hidden by default) -->
-      <div id="sel-listings-${sid}" style="display:none;border-top:1px solid #e5e7eb;background:#fff"></div>
-      <!-- Inline sales panel (hidden by default) -->
-      <div id="sel-sales-${sid}" style="display:none;border-top:1px solid #e5e7eb;background:#fff"></div>
-    </div>`;
-  }).join('');
+    <tr><td><b>${name}</b></td><td>${email}${phone ? `<div class="table-subtext">${phone}</div>` : ''}</td><td>${badge(listings,'blue')}</td><td>${s.orderCount || 0}</td><td style="color:#059669;font-weight:700">${s.totalEarnings > 0 ? money(s.totalEarnings) : '—'}</td><td style="color:#1e3a8a;font-weight:700">${s.currentBalance > 0 ? money(s.currentBalance) : '—'}</td><td class="table-muted">${joined}</td><td><button id="sel-btn-${sid}" class="btn btn-blue btn-sm" onclick="toggleSellerListings('${sid}','${name.replace(/'/g,"\\'")}', this)">Listings</button> <button id="sel-sales-btn-${sid}" class="btn btn-sm" onclick="toggleSellerSales('${sid}','${name.replace(/'/g,"\\'")}',this)" style="background:#dcfce7;color:#166534;border:1px solid #a7f3d0">Sales</button></td></tr><tr class="inline-detail-row"><td colspan="8" style="padding:0"><div id="sel-listings-${sid}" style="display:none;background:#f8fafc"></div><div id="sel-sales-${sid}" style="display:none;background:#f8fafc"></div></td></tr>`;
+  }).join('')}</tbody></table></div>`;
 }
 
 async function toggleSellerListings(sellerId, sellerName, btn) {
