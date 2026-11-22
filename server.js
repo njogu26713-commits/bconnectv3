@@ -204,6 +204,15 @@ app.use((req, res, next) => {
 });
 
 const sharedHeaderMarkup = fs.readFileSync(path.join(__dirname, 'shared-header.html'), 'utf8');
+const pwaHeadMarkup = [
+  '<link rel="manifest" href="/manifest.webmanifest">',
+  '<meta name="theme-color" content="#0f1e3d">',
+  '<meta name="mobile-web-app-capable" content="yes">',
+  '<meta name="apple-mobile-web-app-capable" content="yes">',
+  '<meta name="apple-mobile-web-app-status-bar-style" content="default">',
+  '<meta name="apple-mobile-web-app-title" content="BConnect">',
+  '<link rel="apple-touch-icon" href="/icons/icon-192.png">'
+].join('\n');
 function sendHtmlPage(req, res, next) {
   const rawPath = req.path === '/' || req.path === '/home' ? 'website' : req.path.slice(1);
   const requested = rawPath.endsWith('.html') ? rawPath : `${rawPath}.html`;
@@ -211,7 +220,8 @@ function sendHtmlPage(req, res, next) {
   const filename = path.join(__dirname, requested);
   if (!fs.existsSync(filename)) return next();
   const html = fs.readFileSync(filename, 'utf8');
-  const withHeader = html.replace(/<body(\s[^>]*)?>/i, match => `${match}\n${sharedHeaderMarkup}`);
+  const withPwa = html.replace(/<\/head>/i, `${pwaHeadMarkup}\n</head>`);
+  const withHeader = withPwa.replace(/<body(\s[^>]*)?>/i, match => `${match}\n${sharedHeaderMarkup}`);
   res.type('html').send(withHeader);
 }
 app.use(sendHtmlPage);

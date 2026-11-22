@@ -94,6 +94,66 @@
     return p;
   }
 
+  // ── Progressive Web App support ─────────────────────────────────────────
+  var _bcInstallPrompt = null;
+  function isBConnectInstalled() {
+    return window.matchMedia('(display-mode: standalone)').matches ||
+      window.navigator.standalone === true;
+  }
+  function removeInstallButton() {
+    var button = document.getElementById('bc-install-btn');
+    if (button) button.remove();
+  }
+  function renderInstallButton() {
+    if (!document.body || isBConnectInstalled() || !_bcInstallPrompt) {
+      if (isBConnectInstalled()) removeInstallButton();
+      return;
+    }
+    var button = document.getElementById('bc-install-btn');
+    if (!button) {
+      button = document.createElement('button');
+      button.id = 'bc-install-btn';
+      button.type = 'button';
+      button.textContent = 'Install BConnect';
+      button.setAttribute('aria-label', 'Install BConnect app');
+      button.style.cssText = [
+        'position:fixed', 'right:18px', 'bottom:18px', 'z-index:9998',
+        'border:0', 'border-radius:10px', 'padding:11px 16px',
+        'background:#0f1e3d', 'color:#fff', 'font:700 14px Inter,system-ui,sans-serif',
+        'box-shadow:0 8px 24px rgba(15,30,61,.25)', 'cursor:pointer'
+      ].join(';');
+      button.addEventListener('click', async function() {
+        if (!_bcInstallPrompt) return;
+        var promptEvent = _bcInstallPrompt;
+        _bcInstallPrompt = null;
+        removeInstallButton();
+        try {
+          await promptEvent.prompt();
+          await promptEvent.userChoice;
+        } catch (_) {}
+      });
+      document.body.appendChild(button);
+    }
+  }
+  function initPwa() {
+    var isSecureContext = window.location.protocol === 'https:' ||
+      window.location.hostname === 'localhost' ||
+      window.location.hostname === '127.0.0.1';
+    if ('serviceWorker' in navigator && isSecureContext) {
+      navigator.serviceWorker.register('/sw.js').catch(function() {});
+    }
+    window.addEventListener('beforeinstallprompt', function(event) {
+      event.preventDefault();
+      _bcInstallPrompt = event;
+      renderInstallButton();
+    });
+    window.addEventListener('appinstalled', function() {
+      _bcInstallPrompt = null;
+      removeInstallButton();
+    });
+    renderInstallButton();
+  }
+
   // Pages that should show the full app nav
   var APP_PAGES = ['website', '/', '', 'products', 'services', 'housing', 'events', 'orders', 'ai-assistant', 'tenant.html', 'tenant-dashboard', 'tenant-portal', 'landlord-dashboard', 'payrent'];
 
@@ -1092,8 +1152,10 @@
     initNotifications();
     buildBottomNav();
     initModalSwipes();
+    renderInstallButton();
   }
 
+  initPwa();
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', mount);
   } else {
