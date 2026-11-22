@@ -12,7 +12,13 @@
        .housing-grid, .events-grid, .featured-row, .quick-actions,
        .user-actions, .listings, .ts-items-row, .overview-grid,
        .reco-grid, .help-grid, .more-grid, .kpi-grid, .bottom-grid,
-       .gallery, .modal-grid, .form-grid, .grid) { gap: 4px !important; }
+       .gallery, .modal-grid, .form-grid, .grid, .mid-row, .bottom-row,
+       .welcome-options, .rent-options, .svc-meta-grid, .modal-features,
+       .modal-pills, .modal-cta-group, .subcat-scroll-row, .features-strip,
+       .form-row, .vc-fields-row, .pm-img-row, .pm-btn-row, .pm-qty-row,
+       .pm-rating-row, .pm-price-row, .actions, .hb-actions) {
+  gap: 4px !important;
+}
 
 body, input, button, select, textarea {
   font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont,
