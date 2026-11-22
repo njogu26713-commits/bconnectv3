@@ -1,0 +1,12 @@
+node_modules/
+.git/
+.github/
+.local/
+.cache/
+.env
+.env.*
+*.log
+uploads/
+whatsapp-bot/auth_state/
+Dockerfile
+docker-compose*.yml
