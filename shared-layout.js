@@ -104,8 +104,22 @@
     var button = document.getElementById('bc-install-btn');
     if (button) button.remove();
   }
+  function isPwaInstallContext() {
+    return window.location.protocol === 'https:' ||
+      window.location.hostname === 'localhost' ||
+      window.location.hostname === '127.0.0.1';
+  }
+  function showInstallHelp() {
+    var isIos = /iphone|ipad|ipod/i.test(window.navigator.userAgent || '');
+    var message = !isPwaInstallContext()
+      ? 'To install BConnect, open the HTTPS version of this site first. Installable PWAs cannot use a plain HTTP address on a phone.'
+      : isIos
+        ? 'To install BConnect on iPhone or iPad, tap Share, then choose “Add to Home Screen”.'
+        : 'To install BConnect, open your browser menu and choose “Install app” or “Add to Home screen”.';
+    window.alert(message);
+  }
   function renderInstallButton() {
-    if (!document.body || isBConnectInstalled() || !_bcInstallPrompt) {
+    if (!document.body || isBConnectInstalled()) {
       if (isBConnectInstalled()) removeInstallButton();
       return;
     }
@@ -123,7 +137,10 @@
         'box-shadow:0 8px 24px rgba(15,30,61,.25)', 'cursor:pointer'
       ].join(';');
       button.addEventListener('click', async function() {
-        if (!_bcInstallPrompt) return;
+        if (!_bcInstallPrompt) {
+          showInstallHelp();
+          return;
+        }
         var promptEvent = _bcInstallPrompt;
         _bcInstallPrompt = null;
         removeInstallButton();
@@ -136,9 +153,7 @@
     }
   }
   function initPwa() {
-    var isSecureContext = window.location.protocol === 'https:' ||
-      window.location.hostname === 'localhost' ||
-      window.location.hostname === '127.0.0.1';
+    var isSecureContext = isPwaInstallContext();
     if ('serviceWorker' in navigator && isSecureContext) {
       navigator.serviceWorker.register('/sw.js').catch(function() {});
     }
