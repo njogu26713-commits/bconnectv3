@@ -6,8 +6,13 @@
 /* --- Font stack -------------------------------------------- */
 *, *::before, *::after { box-sizing: border-box; }
 
-/* Site-wide visual rules: compact 5px corners and 4px card spacing. */
-*, *::before, *::after { border-radius: 5px !important; }
+/* Site-wide visual rules: keep desktop identical to the compact phone treatment. */
+:root {
+  --bc-card-radius: 5px;
+  --bc-card-gap: 4px;
+}
+
+*, *::before, *::after { border-radius: var(--bc-card-radius) !important; }
 :where(.cards, .card-grid, .cards-grid, .products-grid, .services-grid,
        .housing-grid, .events-grid, .featured-row, .quick-actions,
        .user-actions, .listings, .ts-items-row, .overview-grid,
@@ -22,8 +27,21 @@
        .pm-cat-chips, .pm-size-row, .pm-go-colors, .pm-color-dots,
        .pm-vstrip-row, .pm-seller, .qty-row, .trust-strip, .nearby-scroll,
        .nearby-skel-row, .modal-inner, .smart-filters, .filter-bar,
-       .page-tabs, .main-hero-stats) {
-  gap: 4px !important;
+       .page-tabs, .main-hero-stats, .contact-grid, .quick-strip,
+       .pay-list, .summary-strip, .ticket-meta-grid, .events-grid,
+       .sm-grid, .form-grid, .actions-grid, .card-actions,
+       .listing-feed-actions, .listing-top-row, .feat-card-top-row,
+       .s-card-top-row, .h-card-features, .e-card-meta, .e-card-row) {
+  gap: var(--bc-card-gap) !important;
+}
+
+/* Card action rows are separate from their parent grid on desktop.  Keep the
+   phone spacing here too so Save/Buy and similar controls never spread apart. */
+:where(.listing-feed-actions, .card-actions, .listing-top-row,
+        .feat-card-top-row, .s-card-top-row, .h-card-features,
+        .e-card-meta, .e-card-row) {
+  column-gap: var(--bc-card-gap) !important;
+  row-gap: var(--bc-card-gap) !important;
 }
 
 body, input, button, select, textarea {

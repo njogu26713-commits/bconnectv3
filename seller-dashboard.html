@@ -3734,10 +3734,15 @@ async function sellerUploadImage(input, targetFieldId) {
   const statusId = targetFieldId && targetFieldId.startsWith('modal') ? 'modalImageUploadStatus' : 'fImageUploadStatus';
   const status = document.getElementById(statusId);
   if (status) { status.style.display = 'block'; status.style.color = '#0f1e3d'; status.textContent = ' Uploading image'; }
+  const token = localStorage.getItem('token') || localStorage.getItem('authToken') || localStorage.getItem('auth_token') || '';
   const formData = new FormData();
   formData.append('image', file);
   try {
-    const res = await fetch('/api/upload/listing-image', { method: 'POST', body: formData });
+    const res = await fetch('/api/upload/listing-image', {
+      method: 'POST',
+      body: formData,
+      headers: { 'Authorization': 'Bearer ' + token }
+    });
     const data = await res.json();
     if (data.success && data.url) {
       const target = targetFieldId ? document.getElementById(targetFieldId) : null;
