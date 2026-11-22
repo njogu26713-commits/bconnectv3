@@ -6,6 +6,14 @@
 /* --- Font stack -------------------------------------------- */
 *, *::before, *::after { box-sizing: border-box; }
 
+/* Site-wide visual rules: compact 5px corners and 4px card spacing. */
+*, *::before, *::after { border-radius: 5px !important; }
+:where(.cards, .card-grid, .cards-grid, .products-grid, .services-grid,
+       .housing-grid, .events-grid, .featured-row, .quick-actions,
+       .user-actions, .listings, .ts-items-row, .overview-grid,
+       .reco-grid, .help-grid, .more-grid, .kpi-grid, .bottom-grid,
+       .gallery, .modal-grid, .form-grid, .grid) { gap: 4px !important; }
+
 body, input, button, select, textarea {
   font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont,
                'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
