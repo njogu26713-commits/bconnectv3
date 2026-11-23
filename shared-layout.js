@@ -98,7 +98,9 @@
   var _bcInstallPrompt = null;
   function isBConnectInstalled() {
     return window.matchMedia('(display-mode: standalone)').matches ||
-      window.navigator.standalone === true;
+      window.matchMedia('(display-mode: minimal-ui)').matches ||
+      window.navigator.standalone === true ||
+      (document.referrer || '').indexOf('android-app://') === 0;
   }
   function removeInstallButton() {
     var button = document.getElementById('bc-install-btn');
@@ -129,16 +131,18 @@
     return output;
   }
   async function syncBConnectPushSubscription(requestPermission) {
-    if (!isBConnectInstalled() || !('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return false;
-    if (Notification.permission === 'denied') return false;
+    if (!isBConnectInstalled()) throw new Error('not-installed');
+    if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) throw new Error('unsupported-browser');
+    if (Notification.permission === 'denied') throw new Error('permission-denied');
     if (requestPermission && Notification.permission === 'default') {
       var permission = await Notification.requestPermission();
-      if (permission !== 'granted') return false;
+      if (permission !== 'granted') throw new Error('permission-denied');
     }
-    if (Notification.permission !== 'granted' || !pushAuthToken()) return false;
+    if (Notification.permission !== 'granted') throw new Error('permission-denied');
+    if (!pushAuthToken()) throw new Error('not-signed-in');
     var keyResponse = await fetch('/api/push/public-key');
     var keyData = await keyResponse.json();
-    if (!keyData.enabled || !keyData.publicKey) return false;
+    if (!keyData.enabled || !keyData.publicKey) throw new Error('server-not-configured');
     var registration = await navigator.serviceWorker.ready;
     var subscription = await registration.pushManager.getSubscription();
     if (!subscription) {
@@ -147,11 +151,12 @@
         applicationServerKey: base64ToUint8Array(keyData.publicKey)
       });
     }
-    await fetch('/api/push/subscribe', {
+    var saveResponse = await fetch('/api/push/subscribe', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + pushAuthToken() },
       body: JSON.stringify({ subscription: subscription.toJSON() })
     });
+    if (!saveResponse.ok) throw new Error('subscription-save-failed');
     return true;
   }
   function removePushButton() {
@@ -175,9 +180,15 @@
       try {
         var enabled = await syncBConnectPushSubscription(true);
         if (enabled) removePushButton();
-        else window.alert('Push notifications could not be enabled. Make sure you are signed in and using the HTTPS BConnect app.');
-      } catch (_) {
-        window.alert('Push notifications could not be enabled on this device.');
+      } catch (error) {
+        var message = error && error.message === 'server-not-configured'
+          ? 'Push notifications are not configured on the BConnect server yet. Please try again after the server administrator adds the VAPID keys.'
+          : error && error.message === 'not-signed-in'
+            ? 'Please sign in to BConnect before enabling notifications.'
+            : error && error.message === 'permission-denied'
+              ? 'Notifications are blocked for BConnect. Enable them in your phone settings, then try again.'
+              : 'Push notifications could not be enabled on this device.';
+        window.alert(message);
       } finally {
         button.disabled = false;
       }
