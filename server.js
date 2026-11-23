@@ -10183,10 +10183,12 @@ app.post('/api/admin/push/send', requireAuth, requireAdmin, async (req, res) => 
     const title = String(req.body?.title || '').trim();
     const body = String(req.body?.body || '').trim();
     const url = String(req.body?.url || '/').trim() || '/';
+    const image = String(req.body?.image || '').trim();
     if (!['self', 'sellers', 'all'].includes(audience)) return res.status(400).json({ error: 'Invalid push audience' });
     if (!title || !body) return res.status(400).json({ error: 'Title and message are required' });
 
-    const payload = { title, body, url, tag: `admin-push-${Date.now()}` };
+    const payload = { title, body, url, requireInteraction: true, tag: `admin-push-${Date.now()}` };
+    if (image && (/^https?:\/\//i.test(image) || image.startsWith('/'))) payload.image = image;
     const filter = audience === 'self'
       ? { user_id: String(req.user?._id || req.userId) }
       : audience === 'sellers'

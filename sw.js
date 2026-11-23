@@ -1,4 +1,4 @@
-const CACHE_NAME = 'bconnect-shell-v2';
+const CACHE_NAME = 'bconnect-shell-v3';
 const APP_SHELL = [
   '/',
   '/theme.css',
@@ -44,6 +44,8 @@ self.addEventListener('push', event => {
     body: payload.body || payload.message || 'You have a new BConnect notification.',
     icon: payload.icon || '/icons/icon-192.png',
     badge: payload.badge || '/icons/icon-192.png',
+    image: payload.image || undefined,
+    requireInteraction: Boolean(payload.requireInteraction),
     tag: payload.tag || 'bconnect-notification',
     renotify: Boolean(payload.renotify),
     data: { url: payload.url || (payload.data && payload.data.url) || '/' }
