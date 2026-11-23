@@ -223,7 +223,42 @@
 </style>
 <script defer src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
 <link rel="stylesheet" href="/theme.css">
-  <script src="/shared-layout.js?v=24"></script>
+  <script src="/shared-layout.js?v=25"></script>
+  <!-- Keep the admin shell visible even while an older shared-layout asset is
+       being replaced in a browser cache. This page owns its sidebar. -->
+  <style id="bc-admin-sidebar-safety">
+    body.admin-page #adminSidebar,
+    body.admin-page #adminSidebar .sidebar-nav {
+      visibility: visible !important;
+      opacity: 1 !important;
+    }
+    body.admin-page #adminSidebar { display: flex !important; }
+    body.admin-page #adminSidebar .sidebar-nav { display: block !important; }
+  </style>
+  <script>
+    (function () {
+      function revealAdminSidebar() {
+        var preHide = document.getElementById('bc-pre-hide');
+        if (preHide) preHide.remove();
+        var sidebar = document.getElementById('adminSidebar');
+        if (!sidebar) return;
+        sidebar.style.setProperty('visibility', 'visible', 'important');
+        sidebar.style.setProperty('opacity', '1', 'important');
+        sidebar.style.setProperty('display', 'flex', 'important');
+        var nav = sidebar.querySelector('.sidebar-nav');
+        if (nav) {
+          nav.style.setProperty('visibility', 'visible', 'important');
+          nav.style.setProperty('opacity', '1', 'important');
+          nav.style.setProperty('display', 'block', 'important');
+        }
+      }
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', revealAdminSidebar);
+      } else {
+        revealAdminSidebar();
+      }
+    })();
+  </script>
   <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate, max-age=0">
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">

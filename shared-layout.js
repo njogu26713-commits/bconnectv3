@@ -237,7 +237,7 @@
     if ('serviceWorker' in navigator && isSecureContext) {
       // Version the registration URL so browsers do not keep using a cached
       // worker that may still serve an old blank admin shell.
-      navigator.serviceWorker.register('/sw.js?v=5').then(function() {
+      navigator.serviceWorker.register('/sw.js?v=6').then(function() {
         if ('Notification' in window && Notification.permission === 'granted') {
           syncBConnectPushSubscription(false).catch(function() {});
         }

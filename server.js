@@ -204,7 +204,11 @@ app.use((req, res, next) => {
     return next();
   }
 
-  if (/\.html?$/i.test(req.path)) {
+  if (req.path === '/sw.js') {
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.set('Pragma', 'no-cache');
+    res.set('Expires', '0');
+  } else if (/\.html?$/i.test(req.path)) {
     res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
   } else if (/\.(?:js|css)$/i.test(req.path)) {
     res.set('Cache-Control', 'public, max-age=3600, stale-while-revalidate=86400');
