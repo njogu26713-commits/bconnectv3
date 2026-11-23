@@ -705,7 +705,7 @@ function resolveAdminRole(user) {
 const ADMIN_FINANCE_PATHS = [
   '/stats', '/transactions', '/database/orders', '/database/transactions', '/recent-activity',
   '/rent-payments', '/categorized-payments', '/withdrawals', '/commission-rate', '/notifications',
-  '/analytics', '/system/stats', '/database/summary', '/me'
+  '/analytics', '/system/stats', '/database/summary', '/push', '/me'
 ];
 const ADMIN_OPERATIONS_PATHS = [
   '/stats', '/users', '/unverified-users', '/sellers', '/seller-listings', '/seller-sales',
@@ -713,7 +713,7 @@ const ADMIN_OPERATIONS_PATHS = [
   '/submissions', '/products', '/services', '/properties', '/events', '/tickets',
   '/featured-sellers', '/sliders', '/send-reminder', '/rent-calendar', '/broadcast-email',
   '/whatsapp', '/bot', '/users-list', '/database/profiles', '/database/properties',
-  '/database/notifications', '/database/search', '/add-sample-housing', '/system/activity', '/me'
+  '/database/notifications', '/database/search', '/add-sample-housing', '/system/activity', '/push', '/me'
 ];
 
 function pathMatches(path, prefixes) {

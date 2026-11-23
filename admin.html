@@ -2343,6 +2343,7 @@ function currentAdminRole() {
     const user = JSON.parse(localStorage.getItem('user') || localStorage.getItem('userProfile') || '{}');
     if (user.adminRole) return user.adminRole;
     if (user.admin_role) return user.admin_role;
+    if (String(user.role || '').toLowerCase() === 'admin') return 'super_admin';
   } catch (_) {}
   return null;
 }
@@ -6328,7 +6329,7 @@ function previewListingImg(url) {
 
   await refreshAdminIdentity();
   const hash = (location.hash || '').replace('#', '');
-  const validSections = ['dashboard','users','buyers','sellers','top-sellers','tenants-mgmt','landlords','organizers','unverified','listings','services','events','properties','orders','payments','product-payments','property-fees','rent-category-payments','ticket-payments','promotion-payments','premium-listing-payments','featured','slider','submissions','reports','bot','settings','withdrawals','broadcast','email-test','whatsapp-bot'];
+  const validSections = ['dashboard','users','buyers','sellers','top-sellers','tenants-mgmt','landlords','organizers','unverified','listings','services','events','properties','orders','payments','product-payments','property-fees','rent-category-payments','ticket-payments','promotion-payments','premium-listing-payments','featured','slider','submissions','reports','bot','settings','withdrawals','broadcast','push-notifications','email-test','whatsapp-bot'];
   if (hash && validSections.includes(hash) && adminCanSeeSection(hash)) {
     showSection(hash);
   } else {
