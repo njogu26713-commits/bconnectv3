@@ -237,7 +237,7 @@
     if ('serviceWorker' in navigator && isSecureContext) {
       // Version the registration URL so browsers do not keep using a cached
       // worker that may still serve an old blank admin shell.
-      navigator.serviceWorker.register('/sw.js?v=6').then(function() {
+      navigator.serviceWorker.register('/sw.js?v=7').then(function() {
         if ('Notification' in window && Notification.permission === 'granted') {
           syncBConnectPushSubscription(false).catch(function() {});
         }
@@ -1101,6 +1101,35 @@
     });
   }
 
+  // Provide a consistent back control on every page, including custom-shell
+  // pages such as admin. Use browser history when possible and keep a safe
+  // home-page fallback for direct entries with no previous page.
+  function initBackButton() {
+    if (!document.body || document.getElementById('bc-back-btn')) return;
+    if (!document.getElementById('bc-back-style')) {
+      var style = document.createElement('style');
+      style.id = 'bc-back-style';
+      style.textContent =
+        '#bc-back-btn{position:fixed;top:92px;left:16px;z-index:8990;display:inline-flex;align-items:center;gap:7px;padding:8px 12px;border:1px solid #cbd5e1;border-radius:10px;background:rgba(255,255,255,.96);color:#1e3a8a;font:700 13px Inter,system-ui,sans-serif;box-shadow:0 4px 14px rgba(15,23,42,.12);cursor:pointer;transition:background .15s,box-shadow .15s,transform .15s}' +
+        '#bc-back-btn:hover{background:#eff6ff;box-shadow:0 6px 18px rgba(15,23,42,.16);transform:translateY(-1px)}' +
+        '#bc-back-btn:active{transform:translateY(0)}' +
+        '#bc-back-btn svg{width:16px;height:16px;flex:0 0 auto}' +
+        'body.admin-page #bc-back-btn{left:256px}' +
+        '@media(max-width:640px){#bc-back-btn{top:58px;left:12px;padding:8px 10px;font-size:12px}body.admin-page #bc-back-btn{left:12px;top:58px}}';
+      document.head.appendChild(style);
+    }
+    var button = document.createElement('button');
+    button.id = 'bc-back-btn';
+    button.type = 'button';
+    button.setAttribute('aria-label', 'Go back');
+    button.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg><span>Back</span>';
+    button.addEventListener('click', function () {
+      if (window.history.length > 1) window.history.back();
+      else window.location.href = '/';
+    });
+    document.body.appendChild(button);
+  }
+
   // ── Modal swipe gestures ───────────────────────────────────────────────────
   function initModalSwipes() {
     if (document.getElementById('bc-modal-swipe-style')) return;
@@ -1249,6 +1278,7 @@
       if (injectedHeader && injectedHeader.parentNode) injectedHeader.parentNode.removeChild(injectedHeader);
       var preHide = document.getElementById('bc-pre-hide');
       if (preHide) preHide.parentNode.removeChild(preHide);
+      initBackButton();
       renderInstallButton();
       renderPushButton();
       return;
@@ -1286,6 +1316,7 @@
     loadUserAvatar();
     initNotifications();
     initNavigationPrefetch();
+    initBackButton();
     buildBottomNav();
     initModalSwipes();
     renderInstallButton();
