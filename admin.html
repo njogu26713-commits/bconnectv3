@@ -40,6 +40,8 @@
     .sidebar-footer p { margin:0; font-size:11px; color:rgba(255,255,255,.5); }
     .sidebar-footer b { color:#fff; font-size:13px; }
     .sidebar.role-loading { visibility:visible; }
+    /* Admin owns this shell; keep shared navigation styles from hiding it. */
+    body.admin-page .sidebar { visibility:visible; display:flex; background:#0f1e3d; color:#fff; }
     .admin-role-badge { display:inline-block; margin-top:8px; padding:3px 8px; border-radius:999px; background:#dbeafe; color:#1e3a8a; font-size:10px; font-weight:800; text-transform:uppercase; letter-spacing:.4px; }
     .main { margin-left:240px; min-height:100vh; padding:28px; }
     /*  Sections  */
@@ -226,7 +228,7 @@
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
 </head>
-<body>
+<body class="admin-page">
 
 <!-- MOBILE TOP BAR -->
 <div class="mob-topbar">

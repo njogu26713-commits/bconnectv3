@@ -1,10 +1,10 @@
-const CACHE_NAME = 'bconnect-shell-v4';
+const CACHE_NAME = 'bconnect-shell-v5';
 const APP_SHELL = [
   '/',
   '/theme.css',
   '/global.css',
   '/desktop-frame.css',
-  '/shared-layout.js?v=23',
+  '/shared-layout.js?v=24',
   '/bconnect-badge-nobg.png',
   '/manifest.webmanifest',
   '/icons/icon-192.png',
@@ -78,6 +78,16 @@ self.addEventListener('fetch', event => {
 
   // Keep API data fresh; only the app shell and static assets are cached.
   if (new URL(request.url).pathname.startsWith('/api/')) return;
+
+  // Never cache authenticated/admin documents. A cached HTML shell can contain
+  // stale role state or a partially loaded sidebar and make the page appear
+  // blank even after a successful deployment.
+  const pathname = new URL(request.url).pathname.replace(/\/+$/, '') || '/';
+  const noCacheNavigation = ['/admin', '/login', '/seller-dashboard', '/landlord-dashboard', '/tenant-dashboard', '/tenant-portal', '/organizer-dashboard', '/settings'].some(path => pathname === path || pathname.startsWith(path + '/'));
+  if (request.mode === 'navigate' && noCacheNavigation) {
+    event.respondWith(fetch(request).catch(() => caches.match(request)));
+    return;
+  }
 
   if (request.mode === 'navigate') {
     event.respondWith((async () => {
