@@ -89,8 +89,11 @@
     '#bc-footer .bc-bottom{max-width:1200px;margin:24px auto 0;padding-top:18px;border-top:1px solid rgba(255,255,255,.08);display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;color:#94a3b8;font-size:.85rem}\n';
 
   function currentPage() {
-    var p = (window.location.pathname || '').split('/').pop().toLowerCase();
-    if (!p || p === '') p = '/';
+    // Normalize trailing slashes so /admin and /admin/ use the same shell.
+    // Without this, the shared site header is mounted on the custom admin page.
+    var pathname = (window.location.pathname || '').replace(/\/+$/, '');
+    var p = pathname.split('/').pop().toLowerCase();
+    if (!p) p = '/';
     return p;
   }
 
