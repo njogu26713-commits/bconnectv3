@@ -387,6 +387,9 @@
     <button class="nav-item" data-section="broadcast">
       <i data-lucide="mail" style="width:16px;height:16px;flex-shrink:0"></i> Send Email
     </button>
+    <button class="nav-item" data-section="push-notifications">
+      <i data-lucide="bell" style="width:16px;height:16px;flex-shrink:0"></i> Push Notifications
+    </button>
     <button class="nav-item" data-section="email-test">
       <i data-lucide="send" style="width:16px;height:16px;flex-shrink:0"></i> Email Test
     </button>
@@ -1498,6 +1501,43 @@
     </div>
   </div>
 
+  <!-- PUSH NOTIFICATIONS -->
+  <div id="push-notifications" class="section">
+    <h2 style="font-size:22px;font-weight:800;color:#111827;margin:0 0 6px">Push Notifications</h2>
+    <p style="color:#6b7280;font-size:14px;margin:0 0 24px">Send notifications to subscribed BConnect app devices.</p>
+    <div class="stat-card" style="max-width:760px;padding:24px">
+      <div style="display:grid;gap:16px">
+        <div>
+          <label style="font-size:12px;font-weight:700;color:#374151;text-transform:uppercase;letter-spacing:.5px;display:block;margin-bottom:6px">Title</label>
+          <input id="admin-push-title" class="form-input" type="text" value="BConnect update" placeholder="Notification title">
+        </div>
+        <div>
+          <label style="font-size:12px;font-weight:700;color:#374151;text-transform:uppercase;letter-spacing:.5px;display:block;margin-bottom:6px">Message</label>
+          <textarea id="admin-push-body" class="form-input" rows="4" placeholder="Write the notification message"></textarea>
+        </div>
+        <div>
+          <label style="font-size:12px;font-weight:700;color:#374151;text-transform:uppercase;letter-spacing:.5px;display:block;margin-bottom:6px">Open page when tapped (optional)</label>
+          <input id="admin-push-url" class="form-input" type="text" value="/" placeholder="/seller-dashboard or /">
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;padding-top:4px">
+          <button class="btn btn-purple" data-admin-push-action onclick="sendAdminPush('self')"><i data-lucide="smartphone" style="width:15px;height:15px"></i> Test This Device</button>
+          <button class="btn btn-blue" data-admin-push-action onclick="sendAdminPush('sellers')"><i data-lucide="store" style="width:15px;height:15px"></i> Notify Sellers</button>
+          <button class="btn btn-success" data-admin-push-action onclick="sendAdminPush('all')"><i data-lucide="megaphone" style="width:15px;height:15px"></i> Broadcast to Everyone</button>
+        </div>
+        <div id="admin-push-result" style="display:none;border-radius:10px;padding:12px 14px;font-size:13px"></div>
+      </div>
+    </div>
+    <div class="stat-card" style="max-width:760px;margin-top:16px;border:1px solid #dbeafe;background:#f8fbff;padding:18px">
+      <b style="font-size:13px;color:#1e3a8a;display:block;margin-bottom:8px">How delivery works</b>
+      <ul style="margin:0;padding-left:18px;color:#475569;font-size:12px;line-height:1.8">
+        <li>Only devices that installed BConnect and enabled notifications receive push messages.</li>
+        <li>Test This Device sends only to the currently signed-in admin device.</li>
+        <li>Notify Sellers sends to all subscribed seller devices.</li>
+        <li>Broadcast to Everyone sends to every subscribed BConnect device.</li>
+      </ul>
+    </div>
+  </div>
+
   <div id="settings" class="section">
     <h2 style="font-size:22px;font-weight:800;color:#111827;margin:0 0 24px">Platform Settings</h2>
     
@@ -2284,8 +2324,8 @@ document.querySelectorAll('.nav-item').forEach(btn => {
 
 const ADMIN_SECTION_ACCESS = {
   super_admin: null,
-  finance_admin: new Set(['dashboard','orders','payments','product-payments','property-fees','rent-category-payments','ticket-payments','promotion-payments','premium-listing-payments','reports','withdrawals']),
-  operations_admin: new Set(['dashboard','users','buyers','sellers','top-sellers','tenants-mgmt','landlords','organizers','unverified','listings','services','events','properties','featured','slider','submissions','bot','whatsapp-bot','broadcast'])
+  finance_admin: new Set(['dashboard','orders','payments','product-payments','property-fees','rent-category-payments','ticket-payments','promotion-payments','premium-listing-payments','reports','withdrawals','push-notifications']),
+  operations_admin: new Set(['dashboard','users','buyers','sellers','top-sellers','tenants-mgmt','landlords','organizers','unverified','listings','services','events','properties','featured','slider','submissions','bot','whatsapp-bot','broadcast','push-notifications'])
 };
 function currentAdminRole() {
   try {
@@ -2401,6 +2441,54 @@ async function api(endpoint, opts = {}) {
     return { error: message };
   } finally {
     clearTimeout(timeoutId);
+  }
+}
+
+async function sendAdminPush(audience) {
+  const title = document.getElementById('admin-push-title').value.trim();
+  const body = document.getElementById('admin-push-body').value.trim();
+  const url = document.getElementById('admin-push-url').value.trim() || '/';
+  if (!title || !body) {
+    toast('Enter a title and message', '#dc2626');
+    return;
+  }
+  const labels = { self: 'this device', sellers: 'subscribed sellers', all: 'everyone' };
+  if (!confirm(`Send this push notification to ${labels[audience]}?`)) return;
+  const buttons = document.querySelectorAll('[data-admin-push-action]');
+  buttons.forEach(button => { button.disabled = true; });
+  const resultEl = document.getElementById('admin-push-result');
+  if (resultEl) {
+    resultEl.style.display = 'block';
+    resultEl.textContent = 'Sending…';
+    resultEl.style.background = '#eff6ff';
+    resultEl.style.color = '#1e3a8a';
+  }
+  const result = await api('/api/admin/push/send', {
+    method: 'POST',
+    body: JSON.stringify({ audience, title, body, url })
+  });
+  buttons.forEach(button => { button.disabled = false; });
+  if (result?.success) {
+    const sent = result.push?.sent || 0;
+    const removed = result.push?.removed || 0;
+    const skipped = result.push?.skipped;
+    const message = skipped
+      ? 'Push is not configured on the server.'
+      : `Sent to ${sent} device(s)${removed ? `; removed ${removed} expired subscription(s).` : '.'}`;
+    if (resultEl) {
+      resultEl.textContent = message;
+      resultEl.style.background = skipped ? '#fef2f2' : '#f0fdf4';
+      resultEl.style.color = skipped ? '#b91c1c' : '#047857';
+    }
+    toast(message, skipped ? '#dc2626' : '#059669');
+  } else {
+    const message = result?.error || 'Could not send push notification';
+    if (resultEl) {
+      resultEl.textContent = message;
+      resultEl.style.background = '#fef2f2';
+      resultEl.style.color = '#b91c1c';
+    }
+    toast(message, '#dc2626');
   }
 }
 

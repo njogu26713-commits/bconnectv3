@@ -10176,6 +10176,30 @@ app.post('/api/push/test', requireAuth, async (req, res) => {
     return res.status(500).json({ error: 'Push test failed' });
   }
 });
+
+app.post('/api/admin/push/send', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const audience = req.body?.audience;
+    const title = String(req.body?.title || '').trim();
+    const body = String(req.body?.body || '').trim();
+    const url = String(req.body?.url || '/').trim() || '/';
+    if (!['self', 'sellers', 'all'].includes(audience)) return res.status(400).json({ error: 'Invalid push audience' });
+    if (!title || !body) return res.status(400).json({ error: 'Title and message are required' });
+
+    const payload = { title, body, url, tag: `admin-push-${Date.now()}` };
+    const filter = audience === 'self'
+      ? { user_id: String(req.user?._id || req.userId) }
+      : audience === 'sellers'
+        ? { role: 'seller' }
+        : {};
+    const push = await sendWebPushTo(filter, payload);
+    console.log('[PUSH] Admin send:', { audience, ...push });
+    return res.json({ success: true, audience, push });
+  } catch (error) {
+    console.error('Admin push send error:', error);
+    return res.status(500).json({ error: 'Could not send push notification' });
+  }
+});
 // POST /api/seller/products  — submit a new product (pending admin approval)
 app.post('/api/seller/products', requireAuth, async (req, res) => {
   try {
