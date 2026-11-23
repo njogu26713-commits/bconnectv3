@@ -118,6 +118,72 @@
         : 'To install BConnect, open your browser menu and choose “Install app” or “Add to Home screen”.';
     window.alert(message);
   }
+  function pushAuthToken() {
+    return localStorage.getItem('token') || localStorage.getItem('authToken') || localStorage.getItem('auth_token') || '';
+  }
+  function base64ToUint8Array(base64) {
+    var padding = '='.repeat((4 - base64.length % 4) % 4);
+    var raw = window.atob((base64 + padding).replace(/-/g, '+').replace(/_/g, '/'));
+    var output = new Uint8Array(raw.length);
+    for (var i = 0; i < raw.length; i += 1) output[i] = raw.charCodeAt(i);
+    return output;
+  }
+  async function syncBConnectPushSubscription(requestPermission) {
+    if (!isBConnectInstalled() || !('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return false;
+    if (Notification.permission === 'denied') return false;
+    if (requestPermission && Notification.permission === 'default') {
+      var permission = await Notification.requestPermission();
+      if (permission !== 'granted') return false;
+    }
+    if (Notification.permission !== 'granted' || !pushAuthToken()) return false;
+    var keyResponse = await fetch('/api/push/public-key');
+    var keyData = await keyResponse.json();
+    if (!keyData.enabled || !keyData.publicKey) return false;
+    var registration = await navigator.serviceWorker.ready;
+    var subscription = await registration.pushManager.getSubscription();
+    if (!subscription) {
+      subscription = await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: base64ToUint8Array(keyData.publicKey)
+      });
+    }
+    await fetch('/api/push/subscribe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + pushAuthToken() },
+      body: JSON.stringify({ subscription: subscription.toJSON() })
+    });
+    return true;
+  }
+  function removePushButton() {
+    var button = document.getElementById('bc-push-btn');
+    if (button) button.remove();
+  }
+  function renderPushButton() {
+    if (!document.body || !isBConnectInstalled() || !('Notification' in window) || Notification.permission === 'granted') {
+      removePushButton();
+      return;
+    }
+    if (document.getElementById('bc-push-btn')) return;
+    var button = document.createElement('button');
+    button.id = 'bc-push-btn';
+    button.type = 'button';
+    button.textContent = 'Enable BConnect notifications';
+    button.setAttribute('aria-label', 'Enable BConnect notifications');
+    button.style.cssText = 'position:fixed;right:18px;bottom:68px;z-index:9998;border:0;border-radius:10px;padding:10px 14px;background:#00a85a;color:#fff;font:700 13px Inter,system-ui,sans-serif;box-shadow:0 8px 24px rgba(0,80,40,.25);cursor:pointer';
+    button.addEventListener('click', async function() {
+      button.disabled = true;
+      try {
+        var enabled = await syncBConnectPushSubscription(true);
+        if (enabled) removePushButton();
+        else window.alert('Push notifications could not be enabled. Make sure you are signed in and using the HTTPS BConnect app.');
+      } catch (_) {
+        window.alert('Push notifications could not be enabled on this device.');
+      } finally {
+        button.disabled = false;
+      }
+    });
+    document.body.appendChild(button);
+  }
   function renderInstallButton() {
     if (!document.body || isBConnectInstalled()) {
       if (isBConnectInstalled()) removeInstallButton();
@@ -155,7 +221,11 @@
   function initPwa() {
     var isSecureContext = isPwaInstallContext();
     if ('serviceWorker' in navigator && isSecureContext) {
-      navigator.serviceWorker.register('/sw.js').catch(function() {});
+      navigator.serviceWorker.register('/sw.js').then(function() {
+        if ('Notification' in window && Notification.permission === 'granted') {
+          syncBConnectPushSubscription(false).catch(function() {});
+        }
+      }).catch(function() {});
     }
     window.addEventListener('beforeinstallprompt', function(event) {
       event.preventDefault();
@@ -165,8 +235,10 @@
     window.addEventListener('appinstalled', function() {
       _bcInstallPrompt = null;
       removeInstallButton();
+      renderPushButton();
     });
     renderInstallButton();
+    renderPushButton();
   }
 
   // Pages that should show the full app nav
@@ -1168,6 +1240,7 @@
     buildBottomNav();
     initModalSwipes();
     renderInstallButton();
+    renderPushButton();
   }
 
   initPwa();

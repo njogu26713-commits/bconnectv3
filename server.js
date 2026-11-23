@@ -19,9 +19,20 @@ const { sendEmail, passwordResetEmail, paymentReceiptEmail, bookingConfirmationE
 const { sendSMS, SMS_ENABLED } = require('./sms');
 dns.setServers(['8.8.8.8', '1.1.1.1']);
 const OpenAI = require('openai');
+const webpush = require('web-push');
 const cloudinaryPkg = require('cloudinary');
 const cloudinary = cloudinaryPkg.v2;
 dotenv.config({ override: true });
+
+const VAPID_PUBLIC_KEY = process.env.VAPID_PUBLIC_KEY || '';
+const VAPID_PRIVATE_KEY = process.env.VAPID_PRIVATE_KEY || '';
+const VAPID_SUBJECT = process.env.VAPID_SUBJECT || 'mailto:support@bconnect.co.ke';
+const PUSH_ENABLED = Boolean(VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY);
+if (PUSH_ENABLED) {
+  webpush.setVapidDetails(VAPID_SUBJECT, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
+} else {
+  console.warn('[PUSH] VAPID keys are not configured; browser push delivery is disabled.');
+}
 
 // Cloudinary setup — prefer CLOUDINARY_URL, with component variables as fallback
 const CLOUDINARY_URL = process.env.CLOUDINARY_URL;
@@ -291,7 +302,7 @@ app.get('/favicon.ico', (req, res) => res.status(204).end());
 // When MongoDB isn't connected, short-circuit /api/* requests with a clean 503
 // instead of letting handlers crash on `db.collection(...)`.
 // Endpoints that should work even when the DB is down (health, status, etc.)
-const DB_OPTIONAL_PATHS = new Set(['/health', '/status', '/ping']);
+const DB_OPTIONAL_PATHS = new Set(['/health', '/status', '/ping', '/push/public-key']);
 app.use('/api', (req, res, next) => {
   if (db) return next();
   const cleanPath = (req.path || '').split('?')[0];
@@ -309,6 +320,37 @@ app.use('/api', (req, res, next) => {
 // MongoDB connection (with auto-retry, heartbeat, and reconnect)
 let mongoClient;
 let db;
+
+async function sendWebPushTo(filter, payload) {
+  if (!PUSH_ENABLED || !db) return { sent: 0, removed: 0, skipped: true };
+  const subscriptions = await db.collection('push_subscriptions').find(filter).toArray();
+  let sent = 0;
+  let removed = 0;
+  await Promise.all(subscriptions.map(async record => {
+    try {
+      await webpush.sendNotification(record.subscription, JSON.stringify(payload));
+      sent += 1;
+    } catch (error) {
+      if (error.statusCode === 404 || error.statusCode === 410) {
+        await db.collection('push_subscriptions').deleteOne({ _id: record._id });
+        removed += 1;
+      } else {
+        console.warn('[PUSH] Delivery failed:', error.message);
+      }
+    }
+  }));
+  return { sent, removed, skipped: false };
+}
+
+async function sendWebPushToSellerAndAdmins(sellerId, payload) {
+  const result = await sendWebPushTo({
+    $or: [
+      { user_id: String(sellerId), role: 'seller' },
+      { role: 'admin' }
+    ]
+  }, payload);
+  return result;
+}
 let isReconnecting = false;
 let heartbeatTimer = null;
 
@@ -10074,6 +10116,63 @@ app.put('/api/admin/notifications/read-all', async (req, res) => {
   } catch (e) { res.status(500).json({ error: 'Server error' }); }
 });
 
+// Browser push subscription endpoints. The public VAPID key is safe to expose;
+// the private key remains server-side in VAPID_PRIVATE_KEY.
+app.get('/api/push/public-key', (req, res) => {
+  res.json({ enabled: PUSH_ENABLED, publicKey: PUSH_ENABLED ? VAPID_PUBLIC_KEY : null });
+});
+
+app.post('/api/push/subscribe', requireAuth, async (req, res) => {
+  try {
+    if (!db) return res.status(503).json({ error: 'Database not connected' });
+    const subscription = req.body?.subscription;
+    if (!subscription || !subscription.endpoint || !subscription.keys?.p256dh || !subscription.keys?.auth) {
+      return res.status(400).json({ error: 'A valid push subscription is required' });
+    }
+    const userId = String(req.user?._id || req.userId);
+    const role = req.user?.role === 'admin' ? 'admin' : 'seller';
+    await db.collection('push_subscriptions').updateOne(
+      { endpoint: subscription.endpoint },
+      { $set: { user_id: userId, role, subscription, updated_at: new Date() }, $setOnInsert: { created_at: new Date() } },
+      { upsert: true }
+    );
+    return res.json({ success: true, enabled: PUSH_ENABLED });
+  } catch (error) {
+    console.error('Push subscription error:', error);
+    return res.status(500).json({ error: 'Could not save push subscription' });
+  }
+});
+
+app.delete('/api/push/subscribe', requireAuth, async (req, res) => {
+  try {
+    if (!db) return res.json({ success: true });
+    const endpoint = req.body?.endpoint;
+    if (endpoint) await db.collection('push_subscriptions').deleteOne({ endpoint, user_id: String(req.user?._id || req.userId) });
+    return res.json({ success: true });
+  } catch (error) {
+    return res.status(500).json({ error: 'Could not remove push subscription' });
+  }
+});
+
+// Authenticated smoke test: call this from an installed, subscribed app to
+// verify end-to-end delivery without creating a database notification.
+app.post('/api/push/test', requireAuth, async (req, res) => {
+  try {
+    const userId = String(req.user?._id || req.userId);
+    const result = await sendWebPushTo(
+      { user_id: userId },
+      {
+        title: req.body?.title || 'BConnect push test',
+        body: req.body?.body || 'Push notifications are working on this device.',
+        url: req.body?.url || '/'
+      }
+    );
+    return res.json({ success: true, push: result, configured: PUSH_ENABLED });
+  } catch (error) {
+    console.error('Push test error:', error);
+    return res.status(500).json({ error: 'Push test failed' });
+  }
+});
 // POST /api/seller/products  — submit a new product (pending admin approval)
 app.post('/api/seller/products', requireAuth, async (req, res) => {
   try {
@@ -10228,6 +10327,13 @@ app.post('/api/seller/products', requireAuth, async (req, res) => {
     } catch (notificationError) {
       console.error('Listing submission notification error:', notificationError);
     }
+
+    sendWebPushToSellerAndAdmins(sellerId, {
+      title: 'New Seller Submission',
+      body: `${req.user.name || req.user.full_name || req.user.email || 'A seller'} submitted "${product.title}" for approval.`,
+      url: '/admin.html',
+      tag: `seller-submission-${result.insertedId.toString()}`
+    }).catch(error => console.warn('[PUSH] Seller submission delivery error:', error.message));
 
     return res.status(201).json({ success: true, product: { ...product, _id: result.insertedId } });
   } catch (err) {

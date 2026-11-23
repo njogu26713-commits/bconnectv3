@@ -1,4 +1,4 @@
-const CACHE_NAME = 'bconnect-shell-v1';
+const CACHE_NAME = 'bconnect-shell-v2';
 const APP_SHELL = [
   '/',
   '/theme.css',
