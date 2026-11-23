@@ -39,37 +39,7 @@
     .sidebar-footer { padding:16px 20px; border-top:1px solid rgba(255,255,255,.1); }
     .sidebar-footer p { margin:0; font-size:11px; color:rgba(255,255,255,.5); }
     .sidebar-footer b { color:#fff; font-size:13px; }
-    .sidebar.role-loading { visibility:hidden; }
-    body.admin-role-operations_admin .nav-item[data-section="orders"],
-    body.admin-role-operations_admin .nav-item[data-section="payments"],
-    body.admin-role-operations_admin .nav-item[data-section="reports"],
-    body.admin-role-operations_admin .nav-item[data-section="withdrawals"],
-    body.admin-role-operations_admin .nav-item[data-section="product-payments"],
-    body.admin-role-operations_admin .nav-item[data-section="property-fees"],
-    body.admin-role-operations_admin .nav-item[data-section="rent-category-payments"],
-    body.admin-role-operations_admin .nav-item[data-section="ticket-payments"],
-    body.admin-role-operations_admin .nav-item[data-section="promotion-payments"],
-    body.admin-role-operations_admin .nav-item[data-section="premium-listing-payments"] { display:none !important; }
-    body.admin-role-finance_admin .nav-item[data-section="users"],
-    body.admin-role-finance_admin .nav-item[data-section="buyers"],
-    body.admin-role-finance_admin .nav-item[data-section="sellers"],
-    body.admin-role-finance_admin .nav-item[data-section="top-sellers"],
-    body.admin-role-finance_admin .nav-item[data-section="tenants-mgmt"],
-    body.admin-role-finance_admin .nav-item[data-section="landlords"],
-    body.admin-role-finance_admin .nav-item[data-section="organizers"],
-    body.admin-role-finance_admin .nav-item[data-section="unverified"],
-    body.admin-role-finance_admin .nav-item[data-section="listings"],
-    body.admin-role-finance_admin .nav-item[data-section="services"],
-    body.admin-role-finance_admin .nav-item[data-section="events"],
-    body.admin-role-finance_admin .nav-item[data-section="properties"],
-    body.admin-role-finance_admin .nav-item[data-section="featured"],
-    body.admin-role-finance_admin .nav-item[data-section="slider"],
-    body.admin-role-finance_admin .nav-item[data-section="submissions"],
-    body.admin-role-finance_admin .nav-item[data-section="bot"],
-    body.admin-role-finance_admin .nav-item[data-section="whatsapp-bot"],
-    body.admin-role-finance_admin .nav-item[data-section="broadcast"],
-    body.admin-role-finance_admin .nav-item[data-section="settings"],
-    body.admin-role-finance_admin .nav-item[data-section="email-test"] { display:none !important; }
+    .sidebar.role-loading { visibility:visible; }
     .admin-role-badge { display:inline-block; margin-top:8px; padding:3px 8px; border-radius:999px; background:#dbeafe; color:#1e3a8a; font-size:10px; font-weight:800; text-transform:uppercase; letter-spacing:.4px; }
     .main { margin-left:240px; min-height:100vh; padding:28px; }
     /*  Sections  */
@@ -283,7 +253,7 @@
 <div class="mob-overlay" id="adminOverlay" onclick="closeAdminSidebar()"></div>
 
 <!--  SIDEBAR  -->
-<aside class="sidebar role-loading" id="adminSidebar">
+<aside class="sidebar" id="adminSidebar">
   <div class="sidebar-logo">
     <div style="display:flex;align-items:center;gap:10px;margin-bottom:4px">
       <img src="/bconnect-badge-nobg.png" alt="BConnect" style="height:38px;width:auto;display:block;flex-shrink:0">
@@ -2348,12 +2318,9 @@ function currentAdminRole() {
   return null;
 }
 function adminCanSeeSection(name) {
-  const role = currentAdminRole();
-  const allowed = ADMIN_SECTION_ACCESS[role];
-  // The API remains the source of truth for authorization. Keep the UI usable
-  // when an older session has no role metadata yet; refreshAdminIdentity will
-  // replace this with the exact role as soon as the session is verified.
-  return !role || role === 'super_admin' || Boolean(allowed && allowed.has(name));
+  // The server is the source of truth for authorization. Never hide the
+  // navigation because browser role metadata is stale or temporarily absent.
+  return true;
 }
 function applyAdminRoleUI() {
   const role = currentAdminRole();
@@ -2369,13 +2336,11 @@ function applyAdminRoleUI() {
   document.body.classList.remove('admin-role-super_admin', 'admin-role-finance_admin', 'admin-role-operations_admin');
   if (role) document.body.classList.add(`admin-role-${role}`);
   document.querySelectorAll('.nav-item[data-section]').forEach(btn => {
-    const visible = adminCanSeeSection(btn.dataset.section);
-    btn.hidden = !visible;
-    btn.style.display = visible ? 'flex' : 'none';
+    btn.hidden = false;
+    btn.style.display = 'flex';
   });
   document.querySelectorAll('.admin-nav-group[data-admin-group]').forEach(group => {
-    const groupRole = group.dataset.adminGroup;
-    group.style.display = role === 'super_admin' || role === `${groupRole}_admin` ? 'block' : 'none';
+    group.style.display = 'block';
   });
 }
 
