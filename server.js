@@ -215,6 +215,7 @@ app.use((req, res, next) => {
 });
 
 const sharedHeaderMarkup = fs.readFileSync(path.join(__dirname, 'shared-header.html'), 'utf8');
+const CUSTOM_SHELL_PAGES = new Set(['admin', 'admin.html', 'seller-dashboard', 'seller-dashboard.html']);
 const pwaHeadMarkup = [
   '<link rel="manifest" href="/manifest.webmanifest">',
   '<meta name="theme-color" content="#0f1e3d">',
@@ -232,7 +233,9 @@ function sendHtmlPage(req, res, next) {
   if (!fs.existsSync(filename)) return next();
   const html = fs.readFileSync(filename, 'utf8');
   const withPwa = html.replace(/<\/head>/i, `${pwaHeadMarkup}\n</head>`);
-  const withHeader = withPwa.replace(/<body(\s[^>]*)?>/i, match => `${match}\n${sharedHeaderMarkup}`);
+  const withHeader = CUSTOM_SHELL_PAGES.has(rawPath)
+    ? withPwa
+    : withPwa.replace(/<body(\s[^>]*)?>/i, match => `${match}\n${sharedHeaderMarkup}`);
   res.type('html').send(withHeader);
 }
 app.use(sendHtmlPage);

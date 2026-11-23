@@ -1204,6 +1204,15 @@
   }
 
   function mount() {
+    var page = currentPage();
+    var usesCustomShell = page === 'admin' || page === 'admin.html' || page === 'seller-dashboard' || page === 'seller-dashboard.html';
+    if (usesCustomShell) {
+      var injectedHeader = document.getElementById('bc-header');
+      if (injectedHeader && injectedHeader.parentNode) injectedHeader.parentNode.removeChild(injectedHeader);
+      renderInstallButton();
+      renderPushButton();
+      return;
+    }
     injectStyle();
     removeExisting();
     var serverHeader = document.getElementById('bc-header');
@@ -1214,7 +1223,6 @@
     var header = serverHeader || document.getElementById('bc-header');
     if (header && header.getAttribute('data-bc-server-header') === null) header = null;
     if (header) {
-      var page = currentPage();
       header.querySelectorAll('nav.bc-nav a').forEach(function (link) {
         var href = (link.getAttribute('href') || '').split('?')[0].split('#')[0];
         if ((page === 'website' && href === '/') || href === page) link.classList.add('active');
