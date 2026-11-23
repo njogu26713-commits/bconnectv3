@@ -2341,16 +2341,19 @@ const ADMIN_SECTION_ACCESS = {
 function currentAdminRole() {
   try {
     const user = JSON.parse(localStorage.getItem('user') || localStorage.getItem('userProfile') || '{}');
-    if (user.adminRole) return user.adminRole;
-    if (user.admin_role) return user.admin_role;
-    if (String(user.role || '').toLowerCase() === 'admin') return 'super_admin';
+    const assignedRole = String(user.adminRole || user.admin_role || '').toLowerCase();
+    if (['super_admin', 'finance_admin', 'operations_admin'].includes(assignedRole)) return assignedRole;
+    if (assignedRole === 'admin' || String(user.role || '').toLowerCase() === 'admin') return 'super_admin';
   } catch (_) {}
   return null;
 }
 function adminCanSeeSection(name) {
   const role = currentAdminRole();
   const allowed = ADMIN_SECTION_ACCESS[role];
-  return role === 'super_admin' || Boolean(allowed && allowed.has(name));
+  // The API remains the source of truth for authorization. Keep the UI usable
+  // when an older session has no role metadata yet; refreshAdminIdentity will
+  // replace this with the exact role as soon as the session is verified.
+  return !role || role === 'super_admin' || Boolean(allowed && allowed.has(name));
 }
 function applyAdminRoleUI() {
   const role = currentAdminRole();
