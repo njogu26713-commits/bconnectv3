@@ -12,7 +12,7 @@
     try { hasCachedToken = !!(localStorage.getItem('token') || localStorage.getItem('authToken') || localStorage.getItem('auth_token') || localStorage.getItem('tenantToken') || localStorage.getItem('landlordToken')); } catch (_) {}
     s.textContent =
       'header:not(#bc-header){visibility:hidden!important;opacity:0!important}' +
-      'nav:not(#bc-bottom-nav):not(.mob-nav-bar):not(.mob-nav):not(#bc-header nav){visibility:hidden!important;opacity:0!important}' +
+      'nav:not(#bc-bottom-nav):not(.mob-nav-bar):not(.mob-nav):not(.sidebar-nav):not(#bc-header nav){visibility:hidden!important;opacity:0!important}' +
       (hasCachedToken ? '#bc-auth-btns{display:none!important}' : '');
     (document.head || document.documentElement).appendChild(s);
   })();
@@ -1245,6 +1245,8 @@
     if (usesCustomShell) {
       var injectedHeader = document.getElementById('bc-header');
       if (injectedHeader && injectedHeader.parentNode) injectedHeader.parentNode.removeChild(injectedHeader);
+      var preHide = document.getElementById('bc-pre-hide');
+      if (preHide) preHide.parentNode.removeChild(preHide);
       renderInstallButton();
       renderPushButton();
       return;
