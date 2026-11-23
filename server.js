@@ -10331,14 +10331,21 @@ app.post('/api/seller/products', requireAuth, async (req, res) => {
       console.error('Listing submission notification error:', notificationError);
     }
 
-    sendWebPushToSellerAndAdmins(sellerId, {
+    const pushPayload = {
       title: 'New Seller Submission',
       body: `${req.user.name || req.user.full_name || req.user.email || 'A seller'} submitted "${product.title}" for approval.`,
       url: '/admin.html',
       tag: `seller-submission-${result.insertedId.toString()}`
-    }).catch(error => console.warn('[PUSH] Seller submission delivery error:', error.message));
+    };
+    let pushResult = { sent: 0, removed: 0, skipped: true };
+    try {
+      pushResult = await sendWebPushToSellerAndAdmins(sellerId, pushPayload);
+      console.log('[PUSH] Seller submission delivery:', pushResult);
+    } catch (error) {
+      console.warn('[PUSH] Seller submission delivery error:', error.message);
+    }
 
-    return res.status(201).json({ success: true, product: { ...product, _id: result.insertedId } });
+    return res.status(201).json({ success: true, product: { ...product, _id: result.insertedId }, push: pushResult });
   } catch (err) {
     console.error('Seller add product error:', err);
     res.status(500).json({ error: 'Server error' });
