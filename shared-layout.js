@@ -237,7 +237,7 @@
     if ('serviceWorker' in navigator && isSecureContext) {
       // Version the registration URL so browsers do not keep using a cached
       // worker that may still serve an old blank admin shell.
-      navigator.serviceWorker.register('/sw.js?v=7').then(function() {
+      navigator.serviceWorker.register('/sw.js?v=8').then(function() {
         if ('Notification' in window && Notification.permission === 'granted') {
           syncBConnectPushSubscription(false).catch(function() {});
         }
@@ -1110,12 +1110,15 @@
       var style = document.createElement('style');
       style.id = 'bc-back-style';
       style.textContent =
-        '#bc-back-btn{position:fixed;top:92px;left:16px;z-index:8990;display:inline-flex;align-items:center;gap:7px;padding:8px 12px;border:1px solid #cbd5e1;border-radius:10px;background:rgba(255,255,255,.96);color:#1e3a8a;font:700 13px Inter,system-ui,sans-serif;box-shadow:0 4px 14px rgba(15,23,42,.12);cursor:pointer;transition:background .15s,box-shadow .15s,transform .15s}' +
+        '#bc-back-btn{position:static;flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:8px 12px;border:1px solid #cbd5e1;border-radius:10px;background:#fff;color:#1e3a8a;font:700 13px Inter,system-ui,sans-serif;box-shadow:0 2px 8px rgba(15,23,42,.1);cursor:pointer;white-space:nowrap;transition:background .15s,box-shadow .15s,transform .15s}' +
         '#bc-back-btn:hover{background:#eff6ff;box-shadow:0 6px 18px rgba(15,23,42,.16);transform:translateY(-1px)}' +
         '#bc-back-btn:active{transform:translateY(0)}' +
         '#bc-back-btn svg{width:16px;height:16px;flex:0 0 auto}' +
-        'body.admin-page #bc-back-btn{left:256px}' +
-        '@media(max-width:640px){#bc-back-btn{top:58px;left:12px;padding:8px 10px;font-size:12px}body.admin-page #bc-back-btn{left:12px;top:58px}}';
+        '#bc-header .bc-left{gap:10px;align-items:center}' +
+        '#bc-header #bc-back-btn{margin:0}' +
+        'body.admin-page #adminSidebar .sidebar-logo #bc-back-btn{width:100%;margin:0 0 14px;justify-content:flex-start;background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.25);color:#fff;box-shadow:none}' +
+        'body.admin-page #adminSidebar .sidebar-logo #bc-back-btn:hover{background:rgba(255,255,255,.18);color:#fff}' +
+        '@media(max-width:640px){#bc-header .bc-left{gap:7px;min-width:0}#bc-header #bc-back-btn{padding:7px 9px}#bc-header #bc-back-btn span{display:none}body.admin-page #adminSidebar .sidebar-logo #bc-back-btn span{display:inline}}';
       document.head.appendChild(style);
     }
     var button = document.createElement('button');
@@ -1127,7 +1130,20 @@
       if (window.history.length > 1) window.history.back();
       else window.location.href = '/';
     });
-    document.body.appendChild(button);
+    var headerLeft = document.querySelector('#bc-header .bc-left');
+    var adminLogo = document.querySelector('#adminSidebar .sidebar-logo');
+    if (headerLeft) {
+      headerLeft.insertBefore(button, headerLeft.firstChild);
+    } else if (adminLogo) {
+      adminLogo.insertBefore(button, adminLogo.firstChild);
+    } else {
+      // Keep the control available on unusual legacy pages with no nav shell.
+      button.style.position = 'fixed';
+      button.style.top = '16px';
+      button.style.left = '16px';
+      button.style.zIndex = '8990';
+      document.body.appendChild(button);
+    }
   }
 
   // ── Modal swipe gestures ───────────────────────────────────────────────────
