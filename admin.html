@@ -4,7 +4,7 @@
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1"/>
   <title>BConnect Admin</title>
-  <script src="https://cdn.tailwindcss.com"></script>
+  <script defer src="https://cdn.tailwindcss.com"></script>
   <link href="https://cdn.quilljs.com/1.3.7/quill.snow.css" rel="stylesheet">
   <style>
     #bc-editor .ql-toolbar { border-radius: 8px 8px 0 0; border-color: #d1d5db; background: #f9fafb; }
@@ -219,9 +219,9 @@
     .tbl th, .tbl td { padding:10px 12px; }
   }
 </style>
-<script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
+<script defer src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
 <link rel="stylesheet" href="/theme.css">
-  <script src="/shared-layout.js?v=23"></script>
+  <script src="/shared-layout.js?v=24"></script>
   <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate, max-age=0">
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
@@ -2368,14 +2368,42 @@ async function refreshAdminIdentity() {
   }
 }
 
+const ADMIN_SECTION_CACHE_TTL = 60 * 1000;
+const adminSectionState = new Map();
+const adminSectionLoaders = { dashboard: loadDashboard, users: loadUsers, buyers: loadBuyers, sellers: loadSellers, 'top-sellers': loadTopSellers, 'tenants-mgmt': loadTenantsMgmt, landlords: loadLandlords, organizers: loadOrganizers, unverified: loadUnverified, listings: loadListings, services: loadServices, events: loadEvents, properties: loadProperties, orders: loadOrders, payments: loadPayments, 'product-payments': loadProductPayments, 'property-fees': loadPropertyFees, 'rent-category-payments': loadRentCategoryPayments, 'ticket-payments': loadTicketPayments, 'promotion-payments': loadPromotionPayments, 'premium-listing-payments': loadPremiumListingPayments, featured: loadFeatured, slider: loadSliderSection, submissions: loadSubmissions, reports: loadReports, bot: loadBot, settings: loadSettings, withdrawals: loadWithdrawals, broadcast: loadBroadcast, 'email-test': loadEmailTest, 'whatsapp-bot': loadWhatsAppBot };
+
+function loadAdminSection(name, { force = false } = {}) {
+  const loader = adminSectionLoaders[name];
+  if (!loader) return Promise.resolve();
+  const previous = adminSectionState.get(name);
+  const now = Date.now();
+  if (!force && previous?.promise) return previous.promise;
+  if (!force && previous?.loadedAt && now - previous.loadedAt < ADMIN_SECTION_CACHE_TTL) return Promise.resolve();
+
+  const promise = Promise.resolve().then(() => loader()).then(() => {
+    adminSectionState.set(name, { loadedAt: Date.now() });
+  }).catch(error => {
+    adminSectionState.delete(name);
+    console.error(`Failed to load admin section "${name}":`, error);
+    throw error;
+  });
+  adminSectionState.set(name, { promise });
+  return promise;
+}
+
+function refreshAdminSection(name) {
+  return loadAdminSection(name, { force: true });
+}
+
 function showSection(name) {
   if (!adminCanSeeSection(name)) name = 'dashboard';
   document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
   document.querySelectorAll('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.section === name));
   const el = document.getElementById(name);
   if (el) el.classList.add('active');
-  const loaders = { dashboard: loadDashboard, users: loadUsers, buyers: loadBuyers, sellers: loadSellers, 'top-sellers': loadTopSellers, 'tenants-mgmt': loadTenantsMgmt, landlords: loadLandlords, organizers: loadOrganizers, unverified: loadUnverified, listings: loadListings, services: loadServices, events: loadEvents, properties: loadProperties, orders: loadOrders, payments: loadPayments, 'product-payments': loadProductPayments, 'property-fees': loadPropertyFees, 'rent-category-payments': loadRentCategoryPayments, 'ticket-payments': loadTicketPayments, 'promotion-payments': loadPromotionPayments, 'premium-listing-payments': loadPremiumListingPayments, featured: loadFeatured, slider: loadSliderSection, submissions: loadSubmissions, reports: loadReports, bot: loadBot, settings: loadSettings, withdrawals: loadWithdrawals, broadcast: loadBroadcast, 'email-test': loadEmailTest, 'whatsapp-bot': loadWhatsAppBot };
-  if (loaders[name]) loaders[name]();
+  // Render cached data immediately; only the first visit or an expired cache
+  // starts network work. This also coalesces rapid repeated clicks.
+  loadAdminSection(name).catch(() => {});
   closeAdminSidebar();
 }
 
@@ -2392,7 +2420,7 @@ function closeAdminSidebar() {
 let adminTimeoutNoticeShown = false;
 async function api(endpoint, opts = {}) {
   const controller = new AbortController();
-  const { timeoutMs = 15000, ...fetchOpts } = opts;
+  const { timeoutMs = 8000, ...fetchOpts } = opts;
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const token = localStorage.getItem('adminToken') || localStorage.getItem('token') || '';
@@ -2413,7 +2441,7 @@ async function api(endpoint, opts = {}) {
     return data;
   } catch (e) {
     console.error(endpoint, e);
-    const message = e.name === 'AbortError' ? `The request to ${endpoint} timed out after 15 seconds.` : `Unable to reach the server for ${endpoint}.`;
+    const message = e.name === 'AbortError' ? `The request to ${endpoint} timed out after 8 seconds.` : `Unable to reach the server for ${endpoint}.`;
     if (!adminTimeoutNoticeShown) {
       adminTimeoutNoticeShown = true;
       toast(message + ' Please try Refresh again.', '#dc2626');
@@ -2571,7 +2599,7 @@ function showDashboardLoadError(message) {
   });
 }
 // Keep one slow admin endpoint from blocking the whole dashboard.
-function dashboardApi(endpoint, timeoutMs = 12000) {
+function dashboardApi(endpoint, timeoutMs = 8000) {
   const timeout = new Promise(resolve => setTimeout(() => resolve({ error: `${endpoint} timed out` }), timeoutMs));
   return Promise.race([api(endpoint), timeout]).catch(error => ({ error: error?.message || 'Request failed' }));
 }
@@ -6301,7 +6329,7 @@ function previewListingImg(url) {
   if (hash && validSections.includes(hash) && adminCanSeeSection(hash)) {
     showSection(hash);
   } else {
-    const dashboardPromise = loadDashboard();
+    const dashboardPromise = loadAdminSection('dashboard');
     dashboardPromise.catch(err => {
       console.error('Admin dashboard failed to load:', err);
       showDashboardLoadError(err?.message || 'Dashboard data could not be loaded.');

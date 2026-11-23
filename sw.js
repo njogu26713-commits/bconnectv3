@@ -1,4 +1,4 @@
-const CACHE_NAME = 'bconnect-shell-v3';
+const CACHE_NAME = 'bconnect-shell-v4';
 const APP_SHELL = [
   '/',
   '/theme.css',
@@ -80,15 +80,17 @@ self.addEventListener('fetch', event => {
   if (new URL(request.url).pathname.startsWith('/api/')) return;
 
   if (request.mode === 'navigate') {
-    event.respondWith(
-      fetch(request)
-        .then(response => {
-          const copy = response.clone();
-          caches.open(CACHE_NAME).then(cache => cache.put(request, copy));
-          return response;
-        })
-        .catch(() => caches.match(request).then(cached => cached || caches.match('/')))
-    );
+    event.respondWith((async () => {
+      const cache = await caches.open(CACHE_NAME);
+      const cached = await cache.match(request);
+      const network = fetch(request).then(response => {
+        if (response.ok) cache.put(request, response.clone());
+        return response;
+      }).catch(() => null);
+      // Returning the previous page immediately removes the network round-trip
+      // from navigation. The next visit receives the refreshed version.
+      return cached || await network || await cache.match('/') || Response.error();
+    })());
     return;
   }
 

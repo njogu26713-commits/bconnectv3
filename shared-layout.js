@@ -658,45 +658,50 @@
     var isAdmin = String((profile && profile.role) || stored.role || '').toLowerCase() === 'admin';
     document.querySelectorAll('#bc-admin-link').forEach(function(link) { link.style.display = isAdmin ? 'inline-flex' : 'none'; });
   }
+  var PROFILE_CACHE_KEY = 'bc-profile-cache-v1';
+  var PROFILE_CACHE_TTL = 5 * 60 * 1000;
+  function applyProfile(profile) {
+    if (!profile) return;
+    window.__bcProfileCache = profile;
+    updateAdminLink(profile);
+    if (profile.role === 'seller') {
+      var nav = document.querySelector('#bc-header nav.bc-nav');
+      if (nav && !document.getElementById('bc-seller-dash-link')) {
+        var dashLink = document.createElement('a');
+        dashLink.id = 'bc-seller-dash-link';
+        dashLink.href = 'seller-dashboard';
+        dashLink.textContent = 'My Dashboard';
+        dashLink.style.cssText = 'background:#00e676;color:#0a0f1e!important;font-weight:700;border-radius:10px;padding:8px 14px;';
+        nav.appendChild(dashLink);
+      }
+    }
+    document.querySelectorAll('[data-user-avatar]').forEach(function(el) {
+      if (profile.avatar_url) { el.src = profile.avatar_url; el.style.display = ''; }
+    });
+    document.querySelectorAll('[data-user-name]').forEach(function(el) {
+      el.textContent = profile.name || profile.full_name || '';
+    });
+    document.querySelectorAll('[data-user-initials]').forEach(function(el) {
+      el.textContent = (profile.name || profile.full_name || 'U')[0].toUpperCase();
+    });
+  }
   function loadUserAvatar() {
     var token = getAuthToken();
     if (!token) { updateAdminLink(null); return; }
+    var cached = null;
+    try { cached = JSON.parse(localStorage.getItem(PROFILE_CACHE_KEY) || 'null'); } catch (_) {}
+    if (cached && cached.profile) {
+      applyProfile(cached.profile);
+      if (cached.savedAt && Date.now() - cached.savedAt < PROFILE_CACHE_TTL) return;
+    }
     fetch('/api/profile', {
       headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' }
     })
     .then(function(r) { return r.ok ? r.json() : null; })
     .then(function(data) {
       if (!data || !data.profile) return;
-      var profile = data.profile;
-      window.__bcProfileCache = profile;
-      updateAdminLink(profile);
-
-      // Add Seller Dashboard link to nav for sellers (if not already there)
-      if (profile.role === 'seller') {
-        var nav = document.querySelector('#bc-header nav.bc-nav');
-        if (nav && !document.getElementById('bc-seller-dash-link')) {
-          var dashLink = document.createElement('a');
-          dashLink.id = 'bc-seller-dash-link';
-          dashLink.href = 'seller-dashboard';
-          dashLink.textContent = 'My Dashboard';
-          dashLink.style.cssText = 'background:#00e676;color:#0a0f1e!important;font-weight:700;border-radius:10px;padding:8px 14px;';
-          nav.appendChild(dashLink);
-        }
-      }
-
-      // Update any [data-user-avatar] images on the page
-      document.querySelectorAll('[data-user-avatar]').forEach(function(el) {
-        if (profile.avatar_url) {
-          el.src = profile.avatar_url;
-          el.style.display = '';
-        }
-      });
-      document.querySelectorAll('[data-user-name]').forEach(function(el) {
-        el.textContent = profile.name || profile.full_name || '';
-      });
-      document.querySelectorAll('[data-user-initials]').forEach(function(el) {
-        el.textContent = (profile.name || profile.full_name || 'U')[0].toUpperCase();
-      });
+      applyProfile(data.profile);
+      try { localStorage.setItem(PROFILE_CACHE_KEY, JSON.stringify({ profile: data.profile, savedAt: Date.now() })); } catch (_) {}
     })
     .catch(function() {});
   }
@@ -1077,6 +1082,23 @@
     setInterval(function() { fetchNotifications(true); }, 30000);
   }
 
+  function initNavigationPrefetch() {
+    var prefetched = {};
+    document.querySelectorAll('a[href]').forEach(function(link) {
+      link.addEventListener('pointerenter', function() {
+        var href = link.href;
+        if (!href || prefetched[href]) return;
+        var url;
+        try { url = new URL(href, location.href); } catch (_) { return; }
+        if (url.origin !== location.origin || url.pathname === location.pathname || url.pathname.indexOf('/api/') === 0 || url.hash) return;
+        prefetched[href] = true;
+        var hint = document.createElement('link');
+        hint.rel = 'prefetch'; hint.as = 'document'; hint.href = href;
+        document.head.appendChild(hint);
+      }, { passive: true });
+    });
+  }
+
   // ── Modal swipe gestures ───────────────────────────────────────────────────
   function initModalSwipes() {
     if (document.getElementById('bc-modal-swipe-style')) return;
@@ -1259,6 +1281,7 @@
     updateAdminLink(null);
     loadUserAvatar();
     initNotifications();
+    initNavigationPrefetch();
     buildBottomNav();
     initModalSwipes();
     renderInstallButton();
