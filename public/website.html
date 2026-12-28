@@ -220,6 +220,10 @@
       .site-nav-links { display: none; }
       .nav-hamburger { display: flex; }
     }
+    @media (max-width: 900px) {
+      .home-sidebar { display: none; }
+      .main-content { width: 100%; }
+    }
     @media (max-width: 480px) {
       .site-nav-brand span { display: none; }
     }
@@ -2294,6 +2298,31 @@
   </nav>
 
   <div class="flex min-h-screen">
+
+    <!-- GLOBAL HOME SIDEBAR -->
+    <aside class="sidebar home-sidebar" aria-label="BConnect navigation">
+      <div class="logo">BConnect</div>
+      <div class="nav-section">
+        <div class="nav-label">Explore</div>
+        <a class="nav-link active" href="/" aria-current="page"><span class="nav-icon">⌂</span> Home</a>
+        <a class="nav-link" href="housing"><span class="nav-icon">⌂</span> Housing</a>
+        <a class="nav-link" href="products"><span class="nav-icon">▣</span> Marketplace</a>
+        <a class="nav-link" href="services"><span class="nav-icon">⚒</span> Services</a>
+        <a class="nav-link" href="events"><span class="nav-icon">□</span> Events &amp; Tickets</a>
+      </div>
+      <div class="nav-section">
+        <div class="nav-label">Manage</div>
+        <a class="nav-link" href="payrent"><span class="nav-icon">$</span> Pay Rent</a>
+        <a class="nav-link" href="orders"><span class="nav-icon">≡</span> Orders</a>
+        <a class="nav-link" href="ai-assistant"><span class="nav-icon">✦</span> AI Assistant</a>
+        <a class="nav-link" href="support"><span class="nav-icon">⚙</span> Settings</a>
+      </div>
+      <div class="nav-section">
+        <div class="nav-label">Need help?</div>
+        <a class="nav-link" href="contact"><span class="nav-icon">☎</span> Contact Us</a>
+        <a class="nav-link" href="login#signup"><span class="nav-icon">+</span> Create Account</a>
+      </div>
+    </aside>
 
     <!-- MAIN CONTENT -->
     <div class="main-content">
