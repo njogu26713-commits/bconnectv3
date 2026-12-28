@@ -1,0 +1,66 @@
+/* ============================================================
+   BConnect Global Theme — white + dark navy, system sans-serif
+   Loaded on every page before any page-specific styles.
+   ============================================================ */
+
+/* --- Font stack -------------------------------------------- */
+*, *::before, *::after { box-sizing: border-box; }
+
+/* Site-wide visual rules: keep desktop identical to the compact phone treatment. */
+:root {
+  --bc-card-radius: 5px;
+  --bc-card-gap: 4px;
+}
+
+*, *::before, *::after { border-radius: var(--bc-card-radius) !important; }
+:where(.cards, .card-grid, .cards-grid, .products-grid, .services-grid,
+       .housing-grid, .events-grid, .featured-row, .quick-actions,
+       .user-actions, .listings, .ts-items-row, .overview-grid,
+       .reco-grid, .help-grid, .more-grid, .kpi-grid, .bottom-grid,
+       .gallery, .modal-grid, .form-grid, .grid, .mid-row, .bottom-row,
+       .welcome-options, .rent-options, .svc-meta-grid, .modal-features,
+       .modal-pills, .modal-cta-group, .subcat-scroll-row, .features-strip,
+       .form-row, .vc-fields-row, .pm-img-row, .pm-btn-row, .pm-qty-row,
+       .pm-rating-row, .pm-price-row, .actions, .hb-actions,
+       .seller-entry-options, .pd-page, .variants-grid, .vstrip, .pkg-row,
+       .faq-item, .pm-trust-row, .pm-features, .pm-highlights,
+       .pm-cat-chips, .pm-size-row, .pm-go-colors, .pm-color-dots,
+       .pm-vstrip-row, .pm-seller, .qty-row, .trust-strip, .nearby-scroll,
+       .nearby-skel-row, .modal-inner, .smart-filters, .filter-bar,
+       .page-tabs, .main-hero-stats, .contact-grid, .quick-strip,
+       .pay-list, .summary-strip, .ticket-meta-grid, .events-grid,
+       .sm-grid, .form-grid, .actions-grid, .card-actions,
+       .listing-feed-actions, .listing-top-row, .feat-card-top-row,
+       .s-card-top-row, .h-card-features, .e-card-meta, .e-card-row) {
+  gap: var(--bc-card-gap) !important;
+}
+
+/* Card action rows are separate from their parent grid on desktop.  Keep the
+   phone spacing here too so Save/Buy and similar controls never spread apart. */
+:where(.listing-feed-actions, .card-actions, .listing-top-row,
+        .feat-card-top-row, .s-card-top-row, .h-card-features,
+        .e-card-meta, .e-card-row) {
+  column-gap: var(--bc-card-gap) !important;
+  row-gap: var(--bc-card-gap) !important;
+}
+
+body, input, button, select, textarea {
+  font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont,
+               'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+}
+
+/* --- CSS variables (can be overridden per-page if needed) --- */
+:root {
+  --bc-navy:        #0f1e3d;
+  --bc-navy-mid:    #1e3a8a;
+  --bc-navy-light:  #dbeafe;
+  --bc-white:       #ffffff;
+  --bc-surface:     #f8fafc;
+  --bc-muted:       #64748b;
+  --bc-border:      #e2e8f0;
+  --bc-text:        #0f1e3d;
+  --bc-radius:      12px;
+}
+
+/* --- Remove any stray Google-font text rendering quirks ----- */
+body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
