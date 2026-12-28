@@ -8,19 +8,7 @@
   ],
   "functions": {
     "api/index.js": {
-      "includeFiles": [
-        "*.html",
-        "*.css",
-        "*.js",
-        "*.json",
-        "*.webmanifest",
-        "*.png",
-        "*.jpg",
-        "*.jpeg",
-        "*.svg",
-        "icons/**/*",
-        "uploads/**/*"
-      ]
+      "includeFiles": "{*.html,*.css,*.js,*.json,*.webmanifest,*.png,*.jpg,*.jpeg,*.svg,icons/**/*,uploads/**/*}"
     }
   },
   "routes": [
