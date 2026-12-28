@@ -5,7 +5,7 @@
       "src": "api/index.js",
       "use": "@vercel/node",
       "config": {
-        "includeFiles": "{*.html,*.css,*.js,*.json,*.webmanifest,*.png,*.jpg,*.jpeg,*.svg,icons/**/*,uploads/**/*}"
+        "includeFiles": "**/*"
       }
     }
   ],
