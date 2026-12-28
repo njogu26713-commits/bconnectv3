@@ -6172,7 +6172,10 @@ app.post('/api/auth/login', async (req, res) => {
     });
   } catch (error) {
     console.error(`Login error at ${loginStage}:`, error);
-    res.status(500).json({ error: 'Login failed: ' + error.message });
+    res.status(500).json({
+      error: 'Login failed during ' + loginStage,
+      diagnostic: 'Check the deployment logs for the corresponding server error.'
+    });
   }
 });
 
