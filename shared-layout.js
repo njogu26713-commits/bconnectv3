@@ -1349,3 +1349,42 @@
     if (event.persisted) window.location.reload();
   });
 })();
+
+/* Desktop: the shared top bar becomes the one left sidebar */
+(function () {
+  function apply() {
+    var header = document.getElementById('bc-header');
+    var nav = header && header.querySelector('nav.bc-nav');
+    if (!nav || document.getElementById('bc-side-style')) return;
+    var page = (location.pathname.split('/').pop() || 'website').replace('.html', '');
+    [['orders', 'Orders'], ['ai-assistant', 'AI Assistant'], ['seller-dashboard', 'Sell'],
+     ['tenant-dashboard', 'My Tenancy'], ['support', 'Support']].forEach(function (l) {
+      if (nav.querySelector('a[href$="' + l[0] + '"]')) return;
+      var a = document.createElement('a');
+      a.href = l[0];
+      a.textContent = l[1];
+      if (page === l[0]) a.className = 'active';
+      nav.appendChild(a);
+    });
+    document.body.classList.add('bc-side');
+    // These pages' side menus only repeat the main links. Other pages keep theirs (filters, dashboard tools).
+    if (['website', 'home', 'housing', 'products', 'services'].indexOf(page) !== -1) document.body.classList.add('bc-nomenu');
+    var s = document.createElement('style');
+    s.id = 'bc-side-style';
+    s.textContent = '@media(min-width:901px){' +
+      'body.bc-side{padding-left:240px!important}' +
+      'body.bc-side #bc-header{position:fixed!important;top:0;bottom:0;left:0;right:auto;width:240px!important;height:100vh;overflow-y:auto;background:#fff;border-right:1px solid #e2e8f0;z-index:9000}' +
+      'body.bc-side #bc-header .bc-inner{flex-direction:column;flex-wrap:nowrap;align-items:stretch;justify-content:flex-start;min-height:100%;padding:16px 12px}' +
+      'body.bc-side #bc-header .bc-left{flex-direction:column;align-items:stretch;flex:0 0 auto}' +
+      'body.bc-side #bc-header nav.bc-nav{flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:2px}' +
+      'body.bc-side #bc-header .bc-right{margin:auto 0 0;flex-wrap:wrap;justify-content:center}' +
+      'body.bc-side #bc-notif-panel{position:fixed!important;top:auto!important;bottom:16px!important;left:248px!important;right:auto!important}' +
+      'body.bc-side .sidebar{left:240px!important;top:0!important;height:100vh!important}' +
+      'body.bc-nomenu .sidebar{display:none!important}' +
+      'body.bc-nomenu .main-content,body.bc-nomenu .sidebar~main.main,body.bc-nomenu .page-layout>.main{margin-left:0!important;width:100%!important;min-width:0}' +
+      '}';
+    document.head.appendChild(s);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', apply);
+  else apply();
+})();
