@@ -6053,6 +6053,7 @@ app.post('/api/auth/resend-verification', async (req, res) => {
 
 // User Login
 app.post('/api/auth/login', async (req, res) => {
+  let loginStage = 'request';
   try {
     const { email, password } = req.body;
 
@@ -6065,6 +6066,7 @@ app.post('/api/auth/login', async (req, res) => {
     }
 
     // Find user by email
+    loginStage = 'find-user';
     const normalizedEmail = String(email).trim().toLowerCase();
     const user = await db.collection('profiles').findOne({ email: normalizedEmail });
 
@@ -6074,6 +6076,7 @@ app.post('/api/auth/login', async (req, res) => {
 
     // Check password. `password_hash` supports older profile records created
     // before the current registration flow standardized on `password`.
+    loginStage = 'verify-password';
     const passwordHash = user.password || user.password_hash;
     if (typeof passwordHash !== 'string' || !passwordHash.trim()) {
       return res.status(401).json({ error: 'Invalid email or password' });
@@ -6085,20 +6088,29 @@ app.post('/api/auth/login', async (req, res) => {
 
     // Railway ADMIN_EMAILS is an optional allowlist for promoting existing accounts.
     // It never creates an account and runs only after the password is verified.
-    if (configuredAdminEmails().has(user.email.toLowerCase()) && user.role !== 'admin') {
-      await db.collection('profiles').updateOne(
-        { _id: user._id },
-        { $set: { role: 'admin', updatedAt: new Date(), updated_at: new Date() } }
-      );
-      user.role = 'admin';
+    loginStage = 'admin-role';
+    if (configuredAdminEmails().has(String(user.email || '').toLowerCase()) && user.role !== 'admin') {
+      try {
+        await db.collection('profiles').updateOne(
+          { _id: user._id },
+          { $set: { role: 'admin', updatedAt: new Date(), updated_at: new Date() } }
+        );
+        user.role = 'admin';
+      } catch (roleError) {
+        console.warn('[auth] Admin promotion skipped during login:', roleError.message);
+      }
     }
 
     const assignedAdminRole = resolveAdminRole(user);
     if (assignedAdminRole) {
-      await db.collection('profiles').updateOne(
-        { _id: user._id },
-        { $set: { role: 'admin', admin_role: assignedAdminRole, updatedAt: new Date(), updated_at: new Date() } }
-      );
+      try {
+        await db.collection('profiles').updateOne(
+          { _id: user._id },
+          { $set: { role: 'admin', admin_role: assignedAdminRole, updatedAt: new Date(), updated_at: new Date() } }
+        );
+      } catch (roleError) {
+        console.warn('[auth] Admin role assignment skipped during login:', roleError.message);
+      }
       user.role = 'admin';
       user.admin_role = assignedAdminRole;
     }
@@ -6129,6 +6141,7 @@ app.post('/api/auth/login', async (req, res) => {
     }
 
     // Generate JWT token
+    loginStage = 'generate-token';
     const token = generateToken(user._id.toString());
 
     // For landlord/tenant roles, look up their role-specific record by email so
@@ -6158,7 +6171,7 @@ app.post('/api/auth/login', async (req, res) => {
       },
     });
   } catch (error) {
-    console.error('Login error:', error);
+    console.error(`Login error at ${loginStage}:`, error);
     res.status(500).json({ error: 'Login failed: ' + error.message });
   }
 });
