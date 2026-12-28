@@ -222,6 +222,8 @@ const sharedHeaderMarkup = fs.readFileSync(path.join(__dirname, 'shared-header.h
 const CUSTOM_SHELL_PAGES = new Set([
   'website',
   'website.html',
+  'login',
+  'login.html',
   'admin',
   'admin.html',
   'seller-dashboard',
