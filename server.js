@@ -6090,27 +6090,13 @@ app.post('/api/auth/login', async (req, res) => {
     // It never creates an account and runs only after the password is verified.
     loginStage = 'admin-role';
     if (configuredAdminEmails().has(String(user.email || '').toLowerCase()) && user.role !== 'admin') {
-      try {
-        await db.collection('profiles').updateOne(
-          { _id: user._id },
-          { $set: { role: 'admin', updatedAt: new Date(), updated_at: new Date() } }
-        );
-        user.role = 'admin';
-      } catch (roleError) {
-        console.warn('[auth] Admin promotion skipped during login:', roleError.message);
-      }
+      // Promotion is applied in memory for this session. Persisting it is
+      // intentionally deferred so a permissions/index issue cannot block login.
+      user.role = 'admin';
     }
 
     const assignedAdminRole = resolveAdminRole(user);
     if (assignedAdminRole) {
-      try {
-        await db.collection('profiles').updateOne(
-          { _id: user._id },
-          { $set: { role: 'admin', admin_role: assignedAdminRole, updatedAt: new Date(), updated_at: new Date() } }
-        );
-      } catch (roleError) {
-        console.warn('[auth] Admin role assignment skipped during login:', roleError.message);
-      }
       user.role = 'admin';
       user.admin_role = assignedAdminRole;
     }
@@ -6149,12 +6135,22 @@ app.post('/api/auth/login', async (req, res) => {
     let landlordId = null;
     let tenantId = null;
     if (user.role === 'landlord') {
-      const lRecord = await db.collection('landlords').findOne({ email: user.email }, { projection: { _id: 1 } });
-      landlordId = lRecord ? lRecord._id.toString() : user._id.toString();
+      try {
+        const lRecord = await db.collection('landlords').findOne({ email: user.email }, { projection: { _id: 1 } });
+        landlordId = lRecord ? lRecord._id.toString() : user._id.toString();
+      } catch (lookupError) {
+        console.warn('[auth] Landlord lookup skipped during login:', lookupError.message);
+        landlordId = user._id.toString();
+      }
     }
     if (user.role === 'tenant') {
-      const tRecord = await db.collection('tenants').findOne({ email: user.email }, { projection: { _id: 1 } });
-      tenantId = tRecord ? tRecord._id.toString() : user._id.toString();
+      try {
+        const tRecord = await db.collection('tenants').findOne({ email: user.email }, { projection: { _id: 1 } });
+        tenantId = tRecord ? tRecord._id.toString() : user._id.toString();
+      } catch (lookupError) {
+        console.warn('[auth] Tenant lookup skipped during login:', lookupError.message);
+        tenantId = user._id.toString();
+      }
     }
 
     return res.json({
