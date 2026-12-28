@@ -219,7 +219,14 @@ app.use((req, res, next) => {
 });
 
 const sharedHeaderMarkup = fs.readFileSync(path.join(__dirname, 'shared-header.html'), 'utf8');
-const CUSTOM_SHELL_PAGES = new Set(['admin', 'admin.html', 'seller-dashboard', 'seller-dashboard.html']);
+const CUSTOM_SHELL_PAGES = new Set([
+  'website',
+  'website.html',
+  'admin',
+  'admin.html',
+  'seller-dashboard',
+  'seller-dashboard.html'
+]);
 const pwaHeadMarkup = [
   '<link rel="manifest" href="/manifest.webmanifest">',
   '<meta name="theme-color" content="#0f1e3d">',
@@ -244,14 +251,14 @@ function sendHtmlPage(req, res, next) {
 }
 app.use(sendHtmlPage);
 
-app.use(express.static('.', {
+app.use(express.static(__dirname, {
   dotfiles: 'deny',
   maxAge: NODE_ENV === 'production' ? '1h' : 0,
   etag: NODE_ENV === 'production'
 }));
 
 // Serve uploaded listing images with caching (legacy local files)
-app.use('/uploads', express.static('uploads', {
+app.use('/uploads', express.static(path.join(__dirname, 'uploads'), {
   maxAge: '30d',
   etag: true,
   lastModified: true
@@ -11204,44 +11211,6 @@ app.use((err, req, res, next) => {
   res.status(500).json({ error: 'Internal server error' });
 });
 
-// Start the server
-(async () => {
-  const connected = await connectToMongoDB();
-  app.listen(PORT, '0.0.0.0', async () => {
-    const interfaces = os.networkInterfaces();
-    let localIP = 'localhost';
-    for (const name of Object.keys(interfaces)) {
-      for (const iface of interfaces[name]) {
-        if (iface.family === 'IPv4' && !iface.internal) {
-          localIP = iface.address;
-          break;
-        }
-      }
-    }
-    console.log(`\n[OK] Server running on port ${PORT}${connected ? '' : ' (degraded mode)'}`);
-    console.log(`[LOCAL]  Access from this device: http://localhost:${PORT}`);
-    console.log(`[NETWORK] Access from other devices: http://${localIP}:${PORT}`);
-    console.log(`Environment: ${process.env.NODE_ENV || 'development'}`);
-    if (connected) {
-      console.log('Connected to MongoDB Atlas\n');
-      try { await initializeDefaultCategories(); } catch (e) { console.warn('Category init skipped:', e.message); }
-    } else {
-      console.log('Database features are disabled until MONGODB_URI is configured.\n');
-    }
-
-    if (waBot) {
-      setTimeout(async () => {
-        try {
-          await waBot.startBot(db, genAI);
-          console.log('[WhatsApp Bot] Initialised  scan QR at /whatsapp-qr');
-        } catch (e) {
-          console.warn('[WhatsApp Bot] Failed to start:', e.message);
-        }
-      }, 2000);
-    }
-  });
-})();
-
 // ═══════════════════════════════════════════════
 //  EVENT SUBMISSIONS (public organizer portal)
 // ═══════════════════════════════════════════════
@@ -11474,3 +11443,46 @@ function scheduleUnverifiedCleanup() {
   console.log('[cleanup] Unverified account cleanup scheduled (every 6h, 7-day expiry grace period)');
 }
 scheduleUnverifiedCleanup();
+
+
+// Initialize once per warm process. Vercel uses `ready` before dispatching a
+// request; local `npm start` still starts the traditional HTTP listener.
+const ready = (async () => {
+  const connected = await connectToMongoDB();
+  if (connected) {
+    try { await initializeDefaultCategories(); } catch (e) { console.warn('Category init skipped:', e.message); }
+  }
+  if (process.env.VERCEL) {
+    if (waBot) console.warn('[WhatsApp Bot] Disabled on Vercel; use a persistent worker for WhatsApp.');
+    return connected;
+  }
+  await new Promise((resolve) => {
+    app.listen(PORT, '0.0.0.0', async () => {
+      const interfaces = os.networkInterfaces();
+      let localIP = 'localhost';
+      for (const name of Object.keys(interfaces)) {
+        for (const iface of interfaces[name]) {
+          if (iface.family === 'IPv4' && !iface.internal) { localIP = iface.address; break; }
+        }
+      }
+      console.log(`\n[OK] Server running on port ${PORT}${connected ? '' : ' (degraded mode)'}`);
+      console.log(`[LOCAL]  Access from this device: http://localhost:${PORT}`);
+      console.log(`[NETWORK] Access from other devices: http://${localIP}:${PORT}`);
+      console.log(`Environment: ${process.env.NODE_ENV || 'development'}`);
+      if (connected) console.log('Connected to MongoDB Atlas\n');
+      else console.log('Database features are disabled until MONGODB_URI is configured.\n');
+      if (waBot) {
+        setTimeout(async () => {
+          try {
+            await waBot.startBot(db, genAI);
+            console.log('[WhatsApp Bot] Initialised  scan QR at /whatsapp-qr');
+          } catch (e) { console.warn('[WhatsApp Bot] Failed to start:', e.message); }
+        }, 2000);
+      }
+      resolve();
+    });
+  });
+  return connected;
+})();
+
+module.exports = { app, ready };

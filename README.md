@@ -53,6 +53,27 @@ GitHub Actions workflow that publishes the image to GitHub Container Registry.
 
 Railway supplies `PORT` automatically; the container listens on that port.
 
+## Vercel deployment
+
+This repository also includes a Vercel serverless adapter (`api/index.js`) and
+`vercel.json`. To deploy it, import the GitHub repository in Vercel, keep the
+project root at the repository root, and deploy with the default Node.js
+settings. No build command is required.
+
+Before the first production deploy, add the required environment variables in
+Vercel for the Production environment. At minimum set `MONGODB_URI`,
+`JWT_SECRET`, `SESSION_SECRET`, `NODE_ENV=production`, `APP_URL` to the final
+HTTPS URL, and `ALLOWED_ORIGINS` to that same URL. Add the optional email,
+Cloudinary, AI, M-Pesa, SMS, and push-notification variables from
+`.env.example` as needed. Update `MPESA_CALLBACK_URL` to the deployed URL if
+M-Pesa callbacks are enabled.
+
+Vercel functions are ephemeral: local uploads are not persistent, so configure
+Cloudinary for uploads. The WhatsApp bot is intentionally not started on
+Vercel because it requires a persistent process and filesystem; run it on a
+persistent service such as Railway instead. Scheduled cleanup and reconnect
+loops should likewise be treated as best-effort in serverless deployments.
+
 ## Vision
 
 BConnect aims to become a unified platform where people can discover services, manage properties, buy and sell products, attend events, and grow businesses from a single application.

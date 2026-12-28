@@ -1,0 +1,12 @@
+.git
+.github
+node_modules
+.env
+.env.*
+! .env.example
+uploads
+whatsapp-bot/auth_info
+whatsapp-bot/auth_state
+*.log
+bconnect-clean.zip
+bconnect part 2
