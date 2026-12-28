@@ -6060,15 +6060,25 @@ app.post('/api/auth/login', async (req, res) => {
       return res.status(400).json({ error: 'Email and password required' });
     }
 
+    if (!db) {
+      return res.status(503).json({ error: 'Authentication service is temporarily unavailable. Please try again shortly.' });
+    }
+
     // Find user by email
-    const user = await db.collection('profiles').findOne({ email: email.toLowerCase() });
+    const normalizedEmail = String(email).trim().toLowerCase();
+    const user = await db.collection('profiles').findOne({ email: normalizedEmail });
 
     if (!user) {
       return res.status(401).json({ error: 'Invalid email or password' });
     }
 
-    // Check password
-    const isValidPassword = await bcrypt.compare(password, user.password);
+    // Check password. `password_hash` supports older profile records created
+    // before the current registration flow standardized on `password`.
+    const passwordHash = user.password || user.password_hash;
+    if (typeof passwordHash !== 'string' || !passwordHash.trim()) {
+      return res.status(401).json({ error: 'Invalid email or password' });
+    }
+    const isValidPassword = await bcrypt.compare(String(password), passwordHash);
     if (!isValidPassword) {
       return res.status(401).json({ error: 'Invalid email or password' });
     }
