@@ -1366,15 +1366,63 @@
       if (page === l[0]) a.className = 'active';
       nav.appendChild(a);
     });
+    var icons = {home:'M3 11l9-8 9 8M5 10v10h14V10', shop:'M5 8h14l-1 12H6zM9 8a3 3 0 016 0', tool:'M14 6a4 4 0 005 5l-9 9-4-4 9-9', key:'M14 10a4 4 0 10-4 4l1 0 2 2h2v2h3v-3l-5-5', date:'M4 6h16v14H4zM4 10h16M8 3v5M16 3v5', cash:'M3 7h18v10H3zM12 10v4', list:'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01', chat:'M4 5h16v11H9l-5 4z', user:'M12 12a4 4 0 100-8 4 4 0 000 8zM4 21c1-8 15-8 16 0', gear:'M4 7h16M4 17h16M9 4v6M15 14v6'};
+    var groups = [['Menu', 10, {'Home':'home','Marketplace':'shop','Services':'tool','Housing':'key','Events & Tickets':'date'}],
+      ['Business center', 20, {'Sell':'shop','Landlord':'key','Pay Rent':'cash','My Tenancy':'home','Orders':'list','AI Assistant':'chat','Admin':'user'}],
+      ['Preferences', 30, {'Settings':'gear','Support':'chat','Contact':'user'}]];
+    if (!nav.querySelector('a[href$="settings"]')) {
+      var st = document.createElement('a'); st.href = 'settings'; st.textContent = 'Settings';
+      if (page === 'settings') st.className = 'active';
+      nav.appendChild(st);
+    }
+    groups.forEach(function (g) {
+      var h = document.createElement('div'); h.className = 'bc-side-head'; h.textContent = g[0]; h.style.order = g[1]; nav.appendChild(h);
+    });
+    function decorate() {
+      nav.querySelectorAll('a').forEach(function (a) {
+        if (a.querySelector('svg')) return;
+        var label = a.textContent.trim();
+        groups.forEach(function (g) {
+          if (!g[2][label]) return;
+          a.style.order = g[1] + 1 + (label === 'Admin' ? 8 : 0);
+          a.insertAdjacentHTML('afterbegin', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + icons[g[2][label]] + '"/></svg>');
+        });
+      });
+    }
+    decorate();
+    new MutationObserver(decorate).observe(nav, {childList: true}); // the Admin link can arrive late
+    var brand = header.querySelector('.bc-brand-name');
+    if (brand) brand.insertAdjacentHTML('beforeend', '<small class="bc-side-sub">Everything in one place</small>');
+    var foot = document.createElement('div'); foot.className = 'bc-side-foot'; foot.textContent = '\u00a9 ' + new Date().getFullYear() + ' BConnect';
+    header.querySelector('.bc-inner').appendChild(foot);
     document.body.classList.add('bc-side');
     // These pages' side menus only repeat the main links. Other pages keep theirs (filters, dashboard tools).
     if (['website', 'home', 'housing', 'products', 'services'].indexOf(page) !== -1) document.body.classList.add('bc-nomenu');
     var s = document.createElement('style');
     s.id = 'bc-side-style';
-    s.textContent = '@media(min-width:901px){' +
+    s.textContent = '.bc-side-head,.bc-side-sub,.bc-side-foot{display:none}' +
+      '#bc-header nav.bc-nav a svg{display:none}' +
+      '@media(min-width:901px){' +
+      'body.bc-side #bc-header{font-family:Inter,system-ui,sans-serif;box-shadow:none}' +
+      'body.bc-side #bc-header .bc-brand{order:0;gap:8px;padding:0 0 12px;border-bottom:1px solid #e2e8f0}' +
+      'body.bc-side #bc-header #bc-back-btn{order:1}' +
+      'body.bc-side #bc-header nav.bc-nav{order:2}' +
+      'body.bc-side #bc-header .bc-brand-img{height:38px}' +
+      'body.bc-side #bc-header .bc-brand-name{font-size:20px;font-weight:700;letter-spacing:0}' +
+      'body.bc-side .bc-side-sub{display:block;font-size:12px;font-weight:400;color:#64748b;margin-top:4px}' +
+      'body.bc-side .bc-side-head{display:block;font-size:11px;font-weight:600;text-transform:uppercase;color:#64748b;padding:12px 12px 6px;border-top:1px solid #e2e8f0;margin-top:12px}' +
+      'body.bc-side .bc-side-head:first-of-type{border-top:0;margin-top:0}' +
+      'body.bc-side #bc-header nav.bc-nav a{display:flex;order:29;align-items:center;gap:12px;min-height:44px;padding:0 12px!important;border-radius:8px!important;font-size:14px;font-weight:500!important;color:#334155!important;background:transparent!important}' +
+      'body.bc-side #bc-header nav.bc-nav a:hover{background:#f1f5f9!important}' +
+      'body.bc-side #bc-header nav.bc-nav a.active{background:#dbeafe!important;color:#1d4ed8!important}' +
+      'body.bc-side #bc-header nav.bc-nav a svg{display:block;width:18px;height:18px;flex:0 0 18px}' +
+      'body.bc-side #bc-header .bc-right{border-top:1px solid #e2e8f0;padding-top:16px;margin-top:auto}' +
+      'body.bc-side #bc-avatar-img,body.bc-side #bc-avatar-initials{width:38px;height:38px}' +
+      'body.bc-side #bc-avatar-name{font-size:14px;font-weight:600}' +
+      'body.bc-side .bc-side-foot{display:block;text-align:center;font-size:11px;color:#94a3b8}' +
       'body.bc-side{padding-left:240px!important}' +
       'body.bc-side #bc-header{position:fixed!important;top:0;bottom:0;left:0;right:auto;width:240px!important;height:100vh;overflow-y:auto;background:#fff;border-right:1px solid #e2e8f0;z-index:9000}' +
-      'body.bc-side #bc-header .bc-inner{flex-direction:column;flex-wrap:nowrap;align-items:stretch;justify-content:flex-start;min-height:100%;padding:16px 12px}' +
+      'body.bc-side #bc-header .bc-inner{flex-direction:column;flex-wrap:nowrap;align-items:stretch;justify-content:flex-start;min-height:100%;padding:16px}' +
       'body.bc-side #bc-header .bc-left{flex-direction:column;align-items:stretch;flex:0 0 auto}' +
       'body.bc-side #bc-header nav.bc-nav{flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:2px}' +
       'body.bc-side #bc-header .bc-right{margin:auto 0 0;flex-wrap:wrap;justify-content:center}' +
