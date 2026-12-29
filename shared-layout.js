@@ -258,7 +258,7 @@
   }
 
   // Pages that should show the full app nav
-  var APP_PAGES = ['website', '/', '', 'products', 'services', 'housing', 'events', 'orders', 'ai-assistant', 'tenant.html', 'tenant-dashboard', 'tenant-portal', 'landlord-dashboard', 'seller-dashboard', 'payrent'];
+  var APP_PAGES = ['website', '/', '', 'products', 'services', 'housing', 'events', 'orders', 'ai-assistant', 'tenant.html', 'tenant-dashboard', 'tenant-portal', 'landlord-dashboard', 'seller-dashboard', 'settings', 'payrent'];
 
   function buildHeader() {
     var page = currentPage();
@@ -849,7 +849,7 @@
     if (page === 'payrent') return;
     // Portal dashboards already provide their own mobile navigation bars.
     // Do not stack the global bar on top of those controls.
-    if (['tenant-dashboard','landlord-dashboard','seller-dashboard'].indexOf(page) !== -1) return;
+    if (['tenant-dashboard','landlord-dashboard'].indexOf(page) !== -1) return;
 
     var styleEl = document.createElement('style');
     styleEl.id = 'bc-bottom-nav-style';
@@ -1295,7 +1295,16 @@
       if (injectedHeader && injectedHeader.parentNode) injectedHeader.parentNode.removeChild(injectedHeader);
       var preHide = document.getElementById('bc-pre-hide');
       if (preHide) preHide.parentNode.removeChild(preHide);
-      initBackButton();
+      if (page.indexOf('seller-dashboard') === 0) {
+        // Phones: app-wide bottom bar; seller tools open from the menu button
+        buildBottomNav();
+        var sellerCss = document.createElement('style');
+        sellerCss.textContent = '@media(max-width:640px){body:has(#bc-bottom-nav) .mob-nav{display:none!important}' +
+          '#mainSidebar{overflow-y:auto!important;padding-bottom:90px!important}}';
+        document.head.appendChild(sellerCss);
+      } else {
+        initBackButton();
+      }
       renderInstallButton();
       renderPushButton();
       return;
@@ -1441,8 +1450,8 @@
 /* Desktop: move a page's own side menu (landlord, events, AI assistant) into the main sidebar */
 (function () {
   var page = (location.pathname.split('/').pop() || '').replace('.html', '');
-  if (['landlord-dashboard', 'seller-dashboard', 'events', 'ai-assistant'].indexOf(page) === -1) return;
-  var seller = page === 'seller-dashboard';
+  if (['landlord-dashboard', 'seller-dashboard', 'tenant-dashboard', 'events', 'ai-assistant'].indexOf(page) === -1) return;
+  var seller = page === 'seller-dashboard' || page === 'tenant-dashboard'; // same markup: everything but the logo
   var landlord = page === 'landlord-dashboard' || seller; // these show their tools above the main menu
   function start() {
     var mq = window.matchMedia('(min-width:901px)');
@@ -1465,6 +1474,10 @@
       '#bc-landlord-tools .nav-section{color:#64748b!important}#bc-landlord-tools .nav-item{color:#334155!important;background:transparent;width:100%}' +
       '#bc-landlord-tools .nav-item.active{background:#dbeafe!important;color:#1d4ed8!important}' +
       '#bc-landlord-tools .sidebar-footer{display:none!important}#bc-landlord-tools .user-name{color:#0f172a}' +
+      'body.auth-mode #bc-landlord-tools{display:none}' +
+      '#bc-landlord-tools .sidebar-footer:has(.s-out){display:block!important;background:transparent;border:0;padding:4px 0}' +
+      '#bc-landlord-tools .nav-label{color:#64748b!important}#bc-landlord-tools .s-user{display:none!important}' +
+      '#bc-landlord-tools .s-out{color:#334155!important;border:1px solid #cbd5e1;background:#fff}' +
       '#bc-landlord-tools{border-bottom:1px solid #e2e8f0;padding-bottom:12px}' +
       '#bc-landlord-tools .sb-actions,#bc-landlord-tools .sb-props{padding-left:0;padding-right:0;margin:0;flex:none}}';
     document.head.appendChild(css);
@@ -1496,6 +1509,7 @@
     'html body.bc-side #bc-notif-panel{position:fixed!important;top:64px!important;bottom:auto!important;left:auto!important;right:16px!important}' +
     'html body.bc-side .layout{height:calc(100vh - 122px)!important}' +
     'html body.bc-side .page-wrap{max-width:none!important;width:100%!important;box-sizing:border-box;padding-left:24px!important;padding-right:24px!important}' +
+    'html body.bc-side .settings-wrapper:not(.redirect-msg){max-width:none!important;width:100%!important;box-sizing:border-box;margin-left:0!important;margin-right:0!important;padding-left:24px!important;padding-right:24px!important}' +
     'html body.bc-side .sidebar{top:60px!important;height:calc(100vh - 60px)!important}' +
     '}';
   document.head.appendChild(s);
