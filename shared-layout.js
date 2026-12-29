@@ -258,7 +258,7 @@
   }
 
   // Pages that should show the full app nav
-  var APP_PAGES = ['website', '/', '', 'products', 'services', 'housing', 'events', 'orders', 'ai-assistant', 'tenant.html', 'tenant-dashboard', 'tenant-portal', 'landlord-dashboard', 'payrent'];
+  var APP_PAGES = ['website', '/', '', 'products', 'services', 'housing', 'events', 'orders', 'ai-assistant', 'tenant.html', 'tenant-dashboard', 'tenant-portal', 'landlord-dashboard', 'seller-dashboard', 'payrent'];
 
   function buildHeader() {
     var page = currentPage();
@@ -1288,7 +1288,8 @@
 
   function mount() {
     var page = currentPage();
-    var usesCustomShell = page === 'admin' || page === 'admin.html' || page === 'seller-dashboard' || page === 'seller-dashboard.html';
+    var usesCustomShell = page === 'admin' || page === 'admin.html' ||
+      ((page === 'seller-dashboard' || page === 'seller-dashboard.html') && !window.matchMedia('(min-width:901px)').matches);
     if (usesCustomShell) {
       var injectedHeader = document.getElementById('bc-header');
       if (injectedHeader && injectedHeader.parentNode) injectedHeader.parentNode.removeChild(injectedHeader);
@@ -1435,4 +1436,48 @@
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', apply);
   else apply();
+})();
+
+/* Desktop: move a page's own side menu (landlord, events, AI assistant) into the main sidebar */
+(function () {
+  var page = (location.pathname.split('/').pop() || '').replace('.html', '');
+  if (['landlord-dashboard', 'seller-dashboard', 'events', 'ai-assistant'].indexOf(page) === -1) return;
+  var seller = page === 'seller-dashboard';
+  var landlord = page === 'landlord-dashboard' || seller; // these show their tools above the main menu
+  function start() {
+    var mq = window.matchMedia('(min-width:901px)');
+    var side = document.querySelector('.sidebar');
+    var nav = document.querySelector('#bc-header nav.bc-nav');
+    if (!side || !nav) return;
+    var parts = [].slice.call(seller ? side.querySelectorAll(':scope > :not(.logo)') : landlord ? side.querySelectorAll(':scope > .sb-section, :scope > .sb-props, :scope > .sb-actions, :scope > .sb-footer') : side.children);
+    var holder = document.createElement('div');
+    holder.id = 'bc-landlord-tools';
+    holder.style.order = landlord ? '1' : '2';
+    var css = document.createElement('style');
+    css.textContent = '@media(min-width:901px){' +
+      'body.bc-merged .sidebar{display:none!important}' +
+      'body.bc-merged .sidebar~*{margin-left:0!important}' +
+      '#bc-landlord-tools .sb-section{color:#64748b!important}#bc-landlord-tools .sb-nav-btn,#bc-landlord-tools .sb-user-sub{color:#334155!important;opacity:1!important}' +
+      '#bc-landlord-tools .nav-section{color:#64748b!important}#bc-landlord-tools .nav-item{color:#334155!important;background:transparent;width:100%}' +
+      '#bc-landlord-tools .nav-item.active{background:#dbeafe!important;color:#1d4ed8!important}' +
+      '#bc-landlord-tools .sidebar-footer{background:#f1f5f9}#bc-landlord-tools .user-name{color:#0f172a}' +
+      '#bc-landlord-tools{border-bottom:1px solid #e2e8f0;padding-bottom:12px}' +
+      '#bc-landlord-tools .sb-actions,#bc-landlord-tools .sb-props{padding-left:0;padding-right:0;margin:0;flex:none}}';
+    document.head.appendChild(css);
+    // Moving (not copying) keeps the ids and click handlers the dashboard uses
+    function place() {
+      if (mq.matches) {
+        nav.parentNode.insertBefore(holder, landlord ? nav : nav.nextSibling);
+        parts.forEach(function (p) { holder.appendChild(p); });
+      } else {
+        parts.forEach(function (p) { side.appendChild(p); });
+        holder.remove();
+      }
+      document.body.classList.toggle('bc-merged', mq.matches);
+    }
+    mq.addEventListener('change', place);
+    place();
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+  else start();
 })();
