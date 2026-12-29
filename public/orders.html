@@ -177,6 +177,7 @@ a{text-decoration:none;color:inherit}
   .summary-strip{grid-template-columns:1fr 1fr}
   .sum-card:last-child{display:none}
 }
+#pay-list > [hidden]{display:none!important}
 </style>
 <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
 <link rel="stylesheet" href="/theme.css">
@@ -509,6 +510,25 @@ function render(payments) {
   }
   empty.style.display = 'none';
   list.innerHTML = payments.map(buildCard).join('');
+  paginatePayments(list);
+}
+
+// Show 10 payments at a time
+function paginatePayments(list) {
+  var cards = [].slice.call(list.children), shown = 0;
+  var btn = document.createElement('button');
+  btn.type = 'button';
+  btn.style.cssText = 'display:block;margin:16px auto;padding:10px 22px;border:0;border-radius:8px;background:#1e3a8a;color:#fff;font-weight:700;cursor:pointer';
+  cards.forEach(function (c) { c.hidden = true; });
+  function more() {
+    cards.slice(shown, shown + 10).forEach(function (c) { c.hidden = false; });
+    shown = Math.min(shown + 10, cards.length);
+    btn.textContent = 'Show more (' + (cards.length - shown) + ' left)';
+    if (shown >= cards.length) btn.remove();
+  }
+  btn.onclick = more;
+  if (cards.length > 10) list.appendChild(btn);
+  more();
 }
 
 function updateCounts(all) {
