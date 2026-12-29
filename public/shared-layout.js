@@ -1447,50 +1447,47 @@
   else apply();
 })();
 
-/* Desktop: move a page's own side menu (landlord, events, AI assistant) into the main sidebar */
+/* Desktop: show a page's own side menu as tabs under the top bar */
 (function () {
   var page = (location.pathname.split('/').pop() || '').replace('.html', '');
   if (['landlord-dashboard', 'seller-dashboard', 'tenant-dashboard', 'events', 'ai-assistant'].indexOf(page) === -1) return;
-  var seller = page === 'seller-dashboard' || page === 'tenant-dashboard'; // same markup: everything but the logo
-  var landlord = page === 'landlord-dashboard' || seller; // these show their tools above the main menu
   function start() {
     var mq = window.matchMedia('(min-width:901px)');
     var side = document.querySelector('.sidebar');
-    var nav = document.querySelector('#bc-header nav.bc-nav');
-    if (!side || !nav) return;
-    var parts = [].slice.call(seller ? side.querySelectorAll(':scope > :not(.logo)') : landlord ? side.querySelectorAll(':scope > .sb-section, :scope > .sb-props, :scope > .sb-actions, :scope > .sb-footer') : side.children);
-    var holder = document.createElement('div');
-    holder.id = 'bc-landlord-tools';
-    holder.style.order = landlord ? '1' : '2';
+    if (!side || !document.querySelector('#bc-header nav.bc-nav')) return;
+    var parts = [].slice.call(side.children).filter(function (c) { return !c.matches('.logo, .sb-brand'); });
+    var tabs = document.createElement('div');
+    tabs.id = 'bc-page-tabs';
+    var t = '#bc-page-tabs';
     var css = document.createElement('style');
-    css.textContent = '@media(min-width:901px){' +
-      'body.bc-merged .sidebar{display:none!important}' +
-      'body.bc-merged .sidebar~*{margin-left:0!important}' +
-      'body.bc-merged #sWelcome,body.bc-merged #sSignup,body.bc-merged #sLogin,body.bc-merged #sDash{margin-left:0!important}' +
-      '#bc-landlord-tools .sb-prop-btn,#bc-landlord-tools .sb-add-btn{color:#334155!important}' +
-      '#bc-landlord-tools .sb-prop-btn.active{background:#dbeafe!important;color:#1d4ed8!important}' +
-      '#bc-landlord-tools .sb-prop-code{color:#475569!important;background:#f1f5f9}#bc-landlord-tools .sb-add-btn{border-color:#cbd5e1}' +
-      '#bc-landlord-tools .sb-section{color:#64748b!important}#bc-landlord-tools .sb-nav-btn,#bc-landlord-tools .sb-user-sub{color:#334155!important;opacity:1!important}' +
-      '#bc-landlord-tools .nav-section{color:#64748b!important}#bc-landlord-tools .nav-item{color:#334155!important;background:transparent;width:100%}' +
-      '#bc-landlord-tools .nav-item.active{background:#dbeafe!important;color:#1d4ed8!important}' +
-      '#bc-landlord-tools .sidebar-footer{display:none!important}#bc-landlord-tools .user-name{color:#0f172a}' +
-      'body.auth-mode #bc-landlord-tools{display:none}' +
-      '#bc-landlord-tools .sidebar-footer:has(.s-out){display:block!important;background:transparent;border:0;padding:4px 0}' +
-      '#bc-landlord-tools .nav-label{color:#64748b!important}#bc-landlord-tools .s-user{display:none!important}' +
-      '#bc-landlord-tools .s-out{color:#334155!important;border:1px solid #cbd5e1;background:#fff}' +
-      '#bc-landlord-tools{border-bottom:1px solid #e2e8f0;padding-bottom:12px}' +
-      '#bc-landlord-tools .sb-actions,#bc-landlord-tools .sb-props{padding-left:0;padding-right:0;margin:0;flex:none}}';
+    css.textContent = t + '{display:none}@media(min-width:901px){' +
+      'body.bc-tabbed .sidebar{display:none!important}' +
+      'body.bc-tabbed .sidebar~*{margin-left:0!important}' +
+      'body.bc-tabbed #sWelcome,body.bc-tabbed #sSignup,body.bc-tabbed #sLogin,body.bc-tabbed #sDash{margin-left:0!important}' +
+      'html body.bc-side.bc-tabbed{padding-top:112px!important}' +
+      'html body.bc-side.bc-tabbed .layout{height:calc(100vh - 174px)!important}' +
+      'body.auth-mode #bc-page-tabs{display:none!important}' +
+      t + '{display:flex;align-items:center;gap:6px;position:fixed;top:60px;left:240px;right:0;height:52px;padding:0 20px;overflow-x:auto;background:#fff;border-bottom:1px solid #e2e8f0;z-index:150;box-sizing:border-box}' +
+      t + ' div:not(.sb-prop-dot){display:contents}' +
+      t + ' .sb-section,' + t + ' .nav-label,' + t + ' .nav-section,' + t + ' .s-user,' + t + ' .s-av,' + t + ' .sb-avatar,' + t + ' .sb-user-name,' + t + ' .sb-user-sub,' + t + ' .user-info,' + t + ' .s-avatar,' + t + ' .sidebar-footer>svg,' + t + ' .sidebar-title,' + t + ' .sdiv,' + t + ' [hidden]{display:none!important}' +
+      t + ' .sb-out:empty::after{content:"Sign out"}' +
+      t + ' button,' + t + ' a{flex:0 0 auto;display:inline-flex!important;align-items:center;gap:7px;width:auto!important;height:36px;margin:0!important;padding:0 14px!important;border:1px solid #e2e8f0!important;border-radius:8px!important;background:#fff!important;color:#334155!important;font-size:13px;font-weight:600;white-space:nowrap;box-shadow:none!important;cursor:pointer}' +
+      t + ' button.active{background:#1e3a8a!important;border-color:#1e3a8a!important;color:#fff!important}' +
+      t + ' button.active *{color:#fff!important}}';
     document.head.appendChild(css);
-    // Moving (not copying) keeps the ids and click handlers the dashboard uses
     function place() {
       if (mq.matches) {
-        nav.parentNode.insertBefore(holder, landlord ? nav : nav.nextSibling);
-        parts.forEach(function (p) { holder.appendChild(p); });
+        document.body.appendChild(tabs);
+        parts.forEach(function (p) { tabs.appendChild(p); });
       } else {
         parts.forEach(function (p) { side.appendChild(p); });
-        holder.remove();
+        tabs.remove();
       }
-      document.body.classList.toggle('bc-merged', mq.matches);
+      // The events page already has category chips, so keep only what they lack
+      if (page === 'events') [].slice.call((mq.matches ? tabs : side).querySelectorAll('button, a, .sidebar-item')).forEach(function (el) {
+        el.hidden = mq.matches && !/free|clear|other/i.test(el.textContent);
+      });
+      document.body.classList.toggle('bc-tabbed', mq.matches);
     }
     mq.addEventListener('change', place);
     place();
