@@ -1,4 +1,4 @@
-const CACHE_NAME = 'bconnect-shell-v8';
+const CACHE_NAME = 'bconnect-shell-v22';
 const APP_SHELL = [
   '/',
   '/theme.css',
@@ -89,31 +89,19 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  if (request.mode === 'navigate') {
-    event.respondWith((async () => {
-      const cache = await caches.open(CACHE_NAME);
+  // Network first: always ask the server, and use the saved copy only when offline.
+  event.respondWith((async () => {
+    const cache = await caches.open(CACHE_NAME);
+    try {
+      // 'no-cache' makes the browser check with the server before reusing its own copy
+      const response = await fetch(request, { cache: 'no-cache' });
+      if (response.ok) cache.put(request, response.clone());
+      return response;
+    } catch (_) {
       const cached = await cache.match(request);
-      const network = fetch(request).then(response => {
-        if (response.ok) cache.put(request, response.clone());
-        return response;
-      }).catch(() => null);
-      // Returning the previous page immediately removes the network round-trip
-      // from navigation. The next visit receives the refreshed version.
-      return cached || await network || await cache.match('/') || Response.error();
-    })());
-    return;
-  }
-
-  event.respondWith(
-    caches.match(request).then(cached => {
       if (cached) return cached;
-      return fetch(request).then(response => {
-        if (response.ok) {
-          const copy = response.clone();
-          caches.open(CACHE_NAME).then(cache => cache.put(request, copy));
-        }
-        return response;
-      });
-    })
-  );
+      if (request.mode === 'navigate') return (await cache.match('/')) || Response.error();
+      return Response.error();
+    }
+  })());
 });

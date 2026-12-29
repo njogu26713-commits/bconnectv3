@@ -209,9 +209,9 @@ app.use((req, res, next) => {
     res.set('Pragma', 'no-cache');
     res.set('Expires', '0');
   } else if (/\.html?$/i.test(req.path)) {
-    res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
+    res.set('Cache-Control', 'no-cache');
   } else if (/\.(?:js|css)$/i.test(req.path)) {
-    res.set('Cache-Control', 'public, max-age=3600, stale-while-revalidate=86400');
+    res.set('Cache-Control', 'no-cache');
   } else if (/\.(?:png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf)$/i.test(req.path)) {
     res.set('Cache-Control', 'public, max-age=86400, stale-while-revalidate=604800');
   }
