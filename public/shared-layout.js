@@ -199,6 +199,8 @@
     document.body.appendChild(button);
   }
   function renderInstallButton() {
+    removeInstallButton();
+    return; // no custom button: the browser offers installation itself
     if (!document.body || isBConnectInstalled()) {
       if (isBConnectInstalled()) removeInstallButton();
       return;
@@ -244,9 +246,7 @@
       }).catch(function() {});
     }
     window.addEventListener('beforeinstallprompt', function(event) {
-      event.preventDefault();
-      _bcInstallPrompt = event;
-      renderInstallButton();
+      // Not calling preventDefault() leaves installing to the browser's own prompt
     });
     window.addEventListener('appinstalled', function() {
       _bcInstallPrompt = null;
