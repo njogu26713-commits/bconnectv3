@@ -17,41 +17,68 @@ const os = require('os');
 const { sendEmail, passwordResetEmail, paymentReceiptEmail, bookingConfirmationEmail, landlordPaymentAlertEmail, tenantJoinRequestEmail, welcomeEmail, emailVerificationEmail, depositConfirmationEmail } = require('./email');
 // Africa's Talking SMS — only active when AT_USERNAME + AT_API_KEY secrets are set
 const { sendSMS, SMS_ENABLED } = require('./sms');
-dns.setServers(['8.8.8.8', '1.1.1.1']);
+// Use container/system DNS resolution rather than hardcoding external DNS servers
 const OpenAI = require('openai');
 const webpush = require('web-push');
-const cloudinaryPkg = require('cloudinary');
-const cloudinary = cloudinaryPkg.v2;
+// Guard against invalid/placeholder CLOUDINARY_URL values that make `require('cloudinary')` throw synchronously
+const _rawCloudinaryUrl = (process.env.CLOUDINARY_URL || '').trim();
+if (_rawCloudinaryUrl) {
+  try {
+    const parsed = new URL(_rawCloudinaryUrl);
+    if (parsed.protocol !== 'cloudinary:') throw new Error('Expected cloudinary:// protocol');
+  } catch (e) {
+    console.warn('[WARN] Ignoring invalid CLOUDINARY_URL environment value:', e.message);
+    delete process.env.CLOUDINARY_URL;
+  }
+}
+let cloudinary = null;
+try {
+  const cloudinaryPkg = require('cloudinary');
+  cloudinary = cloudinaryPkg.v2;
+} catch (e) {
+  console.warn('[WARN] Cloudinary SDK failed to initialize; uploads will use fallback storage:', e.message);
+}
 dotenv.config({ override: true });
 
 const VAPID_PUBLIC_KEY = process.env.VAPID_PUBLIC_KEY || '';
 const VAPID_PRIVATE_KEY = process.env.VAPID_PRIVATE_KEY || '';
 const VAPID_SUBJECT = process.env.VAPID_SUBJECT || 'mailto:support@bconnect.co.ke';
-const PUSH_ENABLED = Boolean(VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY);
+let PUSH_ENABLED = Boolean(VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY);
 if (PUSH_ENABLED) {
-  webpush.setVapidDetails(VAPID_SUBJECT, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
+  try {
+    webpush.setVapidDetails(VAPID_SUBJECT, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
+  } catch (e) {
+    PUSH_ENABLED = false;
+    console.warn('[PUSH] Invalid VAPID keys; browser push delivery is disabled:', e.message);
+  }
 } else {
   console.warn('[PUSH] VAPID keys are not configured; browser push delivery is disabled.');
 }
 
 // Cloudinary setup — prefer CLOUDINARY_URL, with component variables as fallback
 const CLOUDINARY_URL = process.env.CLOUDINARY_URL;
-const CLOUDINARY_ENABLED = !!(
-  CLOUDINARY_URL ||
-  (process.env.CLOUDINARY_CLOUD_NAME && process.env.CLOUDINARY_API_KEY && process.env.CLOUDINARY_API_SECRET)
+const CLOUDINARY_ENABLED = Boolean(
+  cloudinary && (
+    CLOUDINARY_URL ||
+    (process.env.CLOUDINARY_CLOUD_NAME && process.env.CLOUDINARY_API_KEY && process.env.CLOUDINARY_API_SECRET)
+  )
 );
 if (CLOUDINARY_ENABLED) {
-  if (CLOUDINARY_URL) {
-    cloudinary.config({ secure: true });
-  } else {
-    cloudinary.config({
-      cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
-      api_key:    process.env.CLOUDINARY_API_KEY,
-      api_secret: process.env.CLOUDINARY_API_SECRET,
-      secure: true
-    });
+  try {
+    if (CLOUDINARY_URL) {
+      cloudinary.config({ secure: true });
+    } else {
+      cloudinary.config({
+        cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+        api_key:    process.env.CLOUDINARY_API_KEY,
+        api_secret: process.env.CLOUDINARY_API_SECRET,
+        secure: true
+      });
+    }
+    console.log('[OK] Cloudinary configured  uploads will use Cloudinary CDN');
+  } catch (e) {
+    console.warn('[WARN] Cloudinary config failed; image uploads will use fallback storage:', e.message);
   }
-  console.log('[OK] Cloudinary configured  uploads will use Cloudinary CDN');
 } else {
   console.log('[INFO] Cloudinary not configured  image uploads will use MongoDB GridFS');
 }
@@ -75,9 +102,9 @@ const {
   MPESA_CALLBACK_URL,
   MONGODB_URI,
   GROQ_API_KEY,
-  JWT_SECRET = 'your_secret_key_change_in_production',
+  JWT_SECRET: RAW_JWT_SECRET,
   NODE_ENV = 'development',
-  PORT = 3000,
+  PORT: RAW_PORT,
   ALLOWED_ORIGINS = 'http://localhost:3000,http://localhost:8000',
   EMAIL_USER,
   EMAIL_PASS,
@@ -86,10 +113,12 @@ const {
   ADMIN_OPERATIONS_EMAIL = ''
 } = process.env;
 
-// Warn loudly if insecure JWT_SECRET default is used in production
-if (NODE_ENV === 'production' && JWT_SECRET === 'your_secret_key_change_in_production') {
-  console.error('[SECURITY] JWT_SECRET is using an insecure default value in production! Set the JWT_SECRET environment variable immediately.');
-  process.exit(1);
+const PORT = (process.env.DEFAULT_APP_PORT && process.env.NGINX_PORT && String(RAW_PORT) === String(process.env.NGINX_PORT))
+  ? Number(process.env.DEFAULT_APP_PORT)
+  : (RAW_PORT ? Number(RAW_PORT) : 3000);
+const JWT_SECRET = RAW_JWT_SECRET || crypto.randomBytes(32).toString('hex');
+if (!RAW_JWT_SECRET) {
+  console.warn('[SECURITY] JWT_SECRET is not set; using an ephemeral random secret for this process. Set JWT_SECRET in production for persistent sessions.');
 }
 
 // MONGODB_URI is required — warn prominently at startup if missing
@@ -142,13 +171,15 @@ app.use(cors(corsOptions));
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ limit: '10mb', extended: true }));
 
-// Security headers. Embedding is intentionally disabled by default.
+// Security headers (enforce frame-ancestors/X-Frame-Options in production).
 app.use((req, res, next) => {
-  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
-  res.setHeader('Content-Security-Policy', "frame-ancestors 'self'");
+  if (NODE_ENV === 'production') {
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader('Content-Security-Policy', "frame-ancestors 'self'");
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-  if (NODE_ENV === 'production') res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   next();
 });
 
@@ -318,11 +349,17 @@ app.get('/favicon.ico', (req, res) => res.status(204).end());
 // When MongoDB isn't connected, short-circuit /api/* requests with a clean 503
 // instead of letting handlers crash on `db.collection(...)`.
 // Endpoints that should work even when the DB is down (health, status, etc.)
-const DB_OPTIONAL_PATHS = new Set(['/health', '/status', '/ping', '/push/public-key']);
+const DB_OPTIONAL_PATHS = new Set([
+  '/health', '/status', '/ping', '/push/public-key',
+  '/homepage', '/homepage/priority', '/homepage/secondary', '/home',
+  '/featured-sellers', '/products', '/services',
+  '/housing', '/housing/availability', '/events', '/categories'
+]);
 app.use('/api', (req, res, next) => {
   if (db) return next();
   const cleanPath = (req.path || '').split('?')[0];
-  if (DB_OPTIONAL_PATHS.has(cleanPath)) return next();
+  if (req.method === 'GET' && DB_OPTIONAL_PATHS.has(cleanPath)) return next();
+  if (cleanPath === '/health' || cleanPath === '/status' || cleanPath === '/ping') return next();
   return res.status(503).json({
     success: false,
     products: [],
@@ -390,15 +427,18 @@ function attachMongoListeners(client) {
 }
 
 async function connectToMongoDB({ silent = false } = {}) {
-  const mongoUri = process.env.MONGO_URI || process.env.MONGODB_URI || MONGODB_URI;
-  if (!mongoUri) {
-    if (!silent) console.log('[INFO] MONGODB_URI not set  starting in degraded mode (no database).');
+  const mongoUri = (process.env.MONGO_URI || process.env.MONGODB_URI || MONGODB_URI || '').trim();
+  if (!mongoUri || !/^mongodb(\+srv)?:\/\//i.test(mongoUri)) {
+    if (!silent) {
+      if (mongoUri) console.warn('[WARN] Ignoring invalid MONGODB_URI format — starting in degraded mode (no database).');
+      else console.log('[INFO] MONGODB_URI not set  starting in degraded mode (no database).');
+    }
     return false;
   }
 
   let attempt = 0;
-  const maxDelayMs = 30000;
-  const maxBootAttempts = 5;
+  const maxDelayMs = 10000;
+  const maxBootAttempts = silent ? 1 : 2;
 
   while (attempt < maxBootAttempts) {
     attempt++;
@@ -409,9 +449,9 @@ async function connectToMongoDB({ silent = false } = {}) {
       const client = new MongoClient(mongoUri, {
         maxPoolSize: 10,
         minPoolSize: 1,
-        serverSelectionTimeoutMS: 15000,
+        serverSelectionTimeoutMS: 5000,
         socketTimeoutMS: 60000,
-        connectTimeoutMS: 15000,
+        connectTimeoutMS: 5000,
         retryWrites: true,
         retryReads: true,
         heartbeatFrequencyMS: 10000
@@ -2359,49 +2399,56 @@ function sanitizeImages(arr) {
   return arr.map(sanitizeImageUrl).filter(Boolean);
 }
 
-// ============ HOMEPAGE COMBINED ENDPOINT (in-memory cache 30s) ============
+// ============ CENTRAL HOMEPAGE AGGREGATION API (tiered + 30s cache) ============
+const DEFAULT_CATEGORIES = [
+  { _id: 'product', name: 'product', icon: 'shopping-bag', description: 'Products for sale' },
+  { _id: 'service', name: 'service', icon: 'wrench', description: 'Services offered' },
+  { _id: 'housing', name: 'Housing/Rentals', icon: 'home', description: 'Housing and rentals' }
+];
 const _homepageCache = { data: null, expiresAt: 0 };
+const _homepagePriorityCache = { data: null, expiresAt: 0 };
+const _homepageSecondaryCache = { data: null, expiresAt: 0 };
 
-app.get('/api/homepage', async (req, res) => {
+function invalidateHomepageCache() {
+  _homepageCache.data = null;
+  _homepageCache.expiresAt = 0;
+  _homepagePriorityCache.data = null;
+  _homepagePriorityCache.expiresAt = 0;
+  _homepageSecondaryCache.data = null;
+  _homepageSecondaryCache.expiresAt = 0;
+}
+
+const HOMEPAGE_PRODUCT_FILTER = {
+  active: true,
+  $and: [
+    { listing_type: { $nin: ['service', 'housing'] } },
+    { category: { $not: /^service/i } },
+    { category: { $not: /^housing/i } },
+    { category: { $not: /rental/i } }
+  ]
+};
+const HOMEPAGE_SERVICE_FILTER = { active: true, $or: [{ listing_type: 'service' }, { category: { $regex: /^service/i } }] };
+const HOMEPAGE_HOUSING_FILTER = { active: true, $or: [{ listing_type: 'housing' }, { category: { $regex: /^housing/i } }, { category: { $regex: /rental/i } }] };
+
+async function fetchCategoriesData() {
+  if (!db) return DEFAULT_CATEGORIES;
   try {
-    if (!db) return res.json({ success: true, sliders: [], products: [], services: [], housing: [], featured: [] });
-
-    const now = Date.now();
-    if (_homepageCache.data && now < _homepageCache.expiresAt) {
-      res.set('X-Cache', 'HIT');
-      return res.json(_homepageCache.data);
-    }
-
-    const [sliders, products, services, housing, featured] = await Promise.all([
-      db.collection('sliders').find({ active: true }).sort({ order: 1 }).limit(20).toArray().catch(() => []),
-      db.collection('properties').find({ active: true, $and: [{ listing_type: { $nin: ['service', 'housing'] } }, { category: { $not: /^service/i } }, { category: { $not: /^housing/i } }, { category: { $not: /rental/i } }] }).sort({ created_at: -1 }).limit(12).toArray().catch(() => []),
-      db.collection('properties').find({ active: true, $or: [{ listing_type: 'service' }, { category: { $regex: /^service/i } }] }).sort({ created_at: -1 }).limit(6).toArray().catch(() => []),
-      db.collection('properties').find({ active: true, $or: [{ listing_type: 'housing' }, { category: { $regex: /^housing/i } }, { category: { $regex: /rental/i } }] }).sort({ created_at: -1 }).limit(6).toArray().catch(() => []),
-      db.collection('properties').find({ active: true, premium_featured: true }).sort({ created_at: -1 }).limit(12).toArray().catch(() => [])
-    ]);
-
-    const result = { success: true, sliders, products, services, housing, featured };
-    _homepageCache.data = result;
-    _homepageCache.expiresAt = now + 30000;
-
-    res.set('X-Cache', 'MISS');
-    res.json(result);
-  } catch (error) {
-    console.error('Homepage API error:', error);
-    res.json({ success: true, sliders: [], products: [], services: [], housing: [], featured: [] });
+    const categories = await db.collection('categories').find({}).toArray();
+    return categories && categories.length > 0 ? categories : DEFAULT_CATEGORIES;
+  } catch (err) {
+    console.warn('[homepage] categories module error:', err.message);
+    return DEFAULT_CATEGORIES;
   }
-});
+}
 
-// ── Featured Sellers ────────────────────────────────────────────────────────
-// GET /api/featured-sellers — public; returns up to 5 pinned sellers with profile + one listing
-app.get('/api/featured-sellers', async (req, res) => {
+async function fetchFeaturedSellersData() {
+  if (!db) return [];
   try {
-    if (!db) return res.json({ success: true, sellers: [] });
     const settingsDoc = await db.collection('settings').findOne({ _id: 'featured_sellers' }).catch(() => null);
     const pinnedIds = settingsDoc?.sellerIds || [];
     let profiles = [];
     if (pinnedIds.length > 0) {
-      const oids = pinnedIds.map(id => { try { return new ObjectId(id); } catch(_) { return null; } }).filter(Boolean);
+      const oids = pinnedIds.map(id => { try { return new ObjectId(id); } catch (_) { return null; } }).filter(Boolean);
       profiles = await db.collection('profiles').find({ _id: { $in: oids } }).toArray();
       profiles.sort((a, b) => pinnedIds.indexOf(String(a._id)) - pinnedIds.indexOf(String(b._id)));
     } else {
@@ -2411,17 +2458,19 @@ app.get('/api/featured-sellers', async (req, res) => {
         { $sort: { count: -1 } },
         { $limit: 5 }
       ]).toArray();
-      const oids = topIds.map(t => { try { return new ObjectId(t._id); } catch(_) { return null; } }).filter(Boolean);
+      const oids = topIds.map(t => { try { return new ObjectId(t._id); } catch (_) { return null; } }).filter(Boolean);
       if (oids.length > 0) profiles = await db.collection('profiles').find({ _id: { $in: oids } }).toArray();
     }
     const result = await Promise.all(profiles.slice(0, 5).map(async p => {
       const sid = String(p._id);
-      const listings = await db.collection('properties')
-        .find({ seller_id: sid, active: true })
-        .sort({ created_at: -1 })
-        .limit(8)
-        .toArray();
-      const listingCount = await db.collection('properties').countDocuments({ seller_id: sid, active: true });
+      const [listings, listingCount] = await Promise.all([
+        db.collection('properties')
+          .find({ seller_id: sid, active: true })
+          .sort({ created_at: -1 })
+          .limit(8)
+          .toArray(),
+        db.collection('properties').countDocuments({ seller_id: sid, active: true })
+      ]);
       return {
         _id: sid,
         name: p.full_name || p.name || p.business_name || p.email || 'BConnect Seller',
@@ -2430,7 +2479,288 @@ app.get('/api/featured-sellers', async (req, res) => {
         listingCount
       };
     }));
-    res.json({ success: true, sellers: result.filter(s => s.listings && s.listings.length > 0) });
+    return result.filter(s => s.listings && s.listings.length > 0);
+  } catch (err) {
+    console.warn('[homepage] featuredSellers module error:', err.message);
+    return [];
+  }
+}
+
+const HOMEPAGE_PRIORITY_MODULES = ['sliders', 'products', 'featured', 'featuredSellers'];
+const HOMEPAGE_SECONDARY_MODULES = ['services', 'housing', 'events', 'categories', 'stats', 'pushPublicKey'];
+const HOMEPAGE_MODULES = [...HOMEPAGE_PRIORITY_MODULES, ...HOMEPAGE_SECONDARY_MODULES];
+
+function emptyHomepagePriorityPayload({ degraded = true } = {}) {
+  return {
+    success: true,
+    sliders: [],
+    products: [],
+    featured: [],
+    featuredSellers: [],
+    generatedAt: new Date().toISOString(),
+    meta: { tier: 'priority', cached: false, degraded, modules: HOMEPAGE_PRIORITY_MODULES }
+  };
+}
+
+function emptyHomepageSecondaryPayload({ degraded = true } = {}) {
+  return {
+    success: true,
+    services: [],
+    housing: [],
+    events: [],
+    categories: DEFAULT_CATEGORIES,
+    stats: { products: 0, services: 0, housing: 0, events: 0, sellers: 0, listings: 0, users: 0, categories: DEFAULT_CATEGORIES.length },
+    pushPublicKey: PUSH_ENABLED ? VAPID_PUBLIC_KEY : null,
+    viewer: null,
+    generatedAt: new Date().toISOString(),
+    meta: { tier: 'secondary', cached: false, degraded, modules: HOMEPAGE_SECONDARY_MODULES }
+  };
+}
+
+function emptyHomepagePayload({ degraded = true } = {}) {
+  return {
+    ...emptyHomepagePriorityPayload({ degraded }),
+    ...emptyHomepageSecondaryPayload({ degraded }),
+    meta: { tier: 'all', cached: false, degraded, modules: HOMEPAGE_MODULES }
+  };
+}
+
+// Tier 1: Fast above-the-fold payload (carousel, featured listings, recommendations & top sellers)
+async function fetchHomepagePriorityData() {
+  if (!db) return emptyHomepagePriorityPayload({ degraded: true });
+
+  const now = Date.now();
+  if (_homepagePriorityCache.data && now < _homepagePriorityCache.expiresAt) {
+    return {
+      ..._homepagePriorityCache.data,
+      meta: { ..._homepagePriorityCache.data.meta, cached: true }
+    };
+  }
+
+  const [sliders, products, featured, featuredSellers] = await Promise.all([
+    db.collection('sliders').find({ active: true }).sort({ order: 1 }).limit(20).toArray().catch(() => []),
+    db.collection('properties').find(HOMEPAGE_PRODUCT_FILTER).sort({ created_at: -1 }).limit(20).toArray().catch(() => []),
+    db.collection('properties').find({ active: true, premium_featured: true }).sort({ created_at: -1 }).limit(12).toArray().catch(() => []),
+    fetchFeaturedSellersData()
+  ]);
+
+  const payload = {
+    success: true,
+    sliders,
+    products,
+    featured,
+    featuredSellers,
+    generatedAt: new Date().toISOString(),
+    meta: { tier: 'priority', cached: false, degraded: false, modules: HOMEPAGE_PRIORITY_MODULES }
+  };
+
+  _homepagePriorityCache.data = payload;
+  _homepagePriorityCache.expiresAt = now + 30000;
+  return payload;
+}
+
+// Tier 2: Deferred secondary modules (services, housing, events, categories, stats, push key)
+async function fetchHomepageSecondaryData() {
+  if (!db) return emptyHomepageSecondaryPayload({ degraded: true });
+
+  const now = Date.now();
+  if (_homepageSecondaryCache.data && now < _homepageSecondaryCache.expiresAt) {
+    return {
+      ..._homepageSecondaryCache.data,
+      meta: { ..._homepageSecondaryCache.data.meta, cached: true }
+    };
+  }
+
+  const [
+    services,
+    housing,
+    events,
+    categories,
+    productCount,
+    serviceCount,
+    housingCount,
+    eventCount,
+    userCount,
+    sellerCount
+  ] = await Promise.all([
+    db.collection('properties').find(HOMEPAGE_SERVICE_FILTER).sort({ created_at: -1 }).limit(12).toArray().catch(() => []),
+    db.collection('properties').find(HOMEPAGE_HOUSING_FILTER).sort({ created_at: -1 }).limit(12).toArray().catch(() => []),
+    db.collection('events').find({ active: true }).sort({ event_date: 1, created_at: -1 }).limit(6).toArray().catch(() => []),
+    fetchCategoriesData(),
+    db.collection('properties').countDocuments(HOMEPAGE_PRODUCT_FILTER).catch(() => 0),
+    db.collection('properties').countDocuments(HOMEPAGE_SERVICE_FILTER).catch(() => 0),
+    db.collection('properties').countDocuments(HOMEPAGE_HOUSING_FILTER).catch(() => 0),
+    db.collection('events').countDocuments({ active: true }).catch(() => 0),
+    db.collection('profiles').countDocuments({}).catch(() => 0),
+    _homepagePriorityCache.data ? Promise.resolve(_homepagePriorityCache.data.featuredSellers.length) : Promise.resolve(0)
+  ]);
+
+  const payload = {
+    success: true,
+    services,
+    housing,
+    events,
+    categories,
+    stats: {
+      products: productCount,
+      services: serviceCount,
+      housing: housingCount,
+      events: eventCount,
+      sellers: sellerCount,
+      listings: productCount + serviceCount + housingCount,
+      users: userCount,
+      categories: categories.length
+    },
+    pushPublicKey: PUSH_ENABLED ? VAPID_PUBLIC_KEY : null,
+    viewer: null,
+    generatedAt: new Date().toISOString(),
+    meta: { tier: 'secondary', cached: false, degraded: false, modules: HOMEPAGE_SECONDARY_MODULES }
+  };
+
+  _homepageSecondaryCache.data = payload;
+  _homepageSecondaryCache.expiresAt = now + 30000;
+  return payload;
+}
+
+async function fetchHomepagePublicData() {
+  if (!db) return emptyHomepagePayload({ degraded: true });
+
+  const now = Date.now();
+  if (_homepageCache.data && now < _homepageCache.expiresAt) {
+    return {
+      ..._homepageCache.data,
+      meta: { ..._homepageCache.data.meta, cached: true }
+    };
+  }
+
+  const [priority, secondary] = await Promise.all([
+    fetchHomepagePriorityData(),
+    fetchHomepageSecondaryData()
+  ]);
+
+  const payload = {
+    success: true,
+    sliders: priority.sliders,
+    products: priority.products,
+    services: secondary.services,
+    housing: secondary.housing,
+    featured: priority.featured,
+    featuredSellers: priority.featuredSellers,
+    events: secondary.events,
+    categories: secondary.categories,
+    stats: {
+      ...secondary.stats,
+      sellers: priority.featuredSellers.length
+    },
+    pushPublicKey: secondary.pushPublicKey,
+    viewer: null,
+    generatedAt: new Date().toISOString(),
+    meta: {
+      tier: 'all',
+      cached: Boolean(priority.meta.cached && secondary.meta.cached),
+      degraded: Boolean(priority.meta.degraded || secondary.meta.degraded),
+      modules: HOMEPAGE_MODULES
+    }
+  };
+
+  _homepageCache.data = payload;
+  _homepageCache.expiresAt = now + 30000;
+  return payload;
+}
+
+async function fetchHomepageViewerData(user) {
+  if (!user || !db) return null;
+  try {
+    const { password: _pw, reset_token: _rt, verification_token: _vt, two_factor_secret: _tfs, ...safeProfile } = user;
+    safeProfile.name = safeProfile.name || safeProfile.full_name || '';
+
+    const userId = user._id;
+    const [notifications, unreadCount] = await Promise.all([
+      db.collection('notifications').find({ user_id: userId }).sort({ created_at: -1 }).limit(20).toArray().catch(() => []),
+      db.collection('notifications').countDocuments({ user_id: userId, is_read: { $ne: true } }).catch(() => 0)
+    ]);
+
+    return {
+      profile: safeProfile,
+      notifications: notifications.map(n => ({
+        ...n,
+        id: n._id.toString(),
+        is_read: n.is_read || false
+      })),
+      unread_count: unreadCount
+    };
+  } catch (err) {
+    console.warn('[homepage] viewer module error:', err.message);
+    return null;
+  }
+}
+
+async function handleHomepagePriority(req, res) {
+  try {
+    const data = await fetchHomepagePriorityData();
+    res.set('Cache-Control', 'public, max-age=15');
+    res.set('X-Cache', data.meta && data.meta.cached ? 'HIT' : 'MISS');
+    return res.json(data);
+  } catch (error) {
+    console.error('Homepage priority API error:', error);
+    res.set('Cache-Control', 'no-store');
+    return res.json(emptyHomepagePriorityPayload({ degraded: true }));
+  }
+}
+
+async function handleHomepageSecondary(req, res) {
+  try {
+    const [secondaryData, viewer] = await Promise.all([
+      fetchHomepageSecondaryData(),
+      req.user ? fetchHomepageViewerData(req.user) : Promise.resolve(null)
+    ]);
+    res.set('Cache-Control', req.user ? 'private, no-store' : 'public, max-age=15');
+    res.set('X-Cache', secondaryData.meta && secondaryData.meta.cached ? 'HIT' : 'MISS');
+    return res.json({ ...secondaryData, viewer });
+  } catch (error) {
+    console.error('Homepage secondary API error:', error);
+    res.set('Cache-Control', 'no-store');
+    return res.json(emptyHomepageSecondaryPayload({ degraded: true }));
+  }
+}
+
+async function handleHomepageAggregation(req, res) {
+  const tier = String(req.query.tier || '').toLowerCase();
+  if (tier === 'priority') return handleHomepagePriority(req, res);
+  if (tier === 'secondary') return handleHomepageSecondary(req, res);
+
+  try {
+    const [publicData, viewer] = await Promise.all([
+      fetchHomepagePublicData(),
+      req.user ? fetchHomepageViewerData(req.user) : Promise.resolve(null)
+    ]);
+
+    const response = { ...publicData, viewer };
+    if (req.user) {
+      res.set('Cache-Control', 'private, no-store');
+    } else {
+      res.set('Cache-Control', 'public, max-age=15');
+    }
+    res.set('X-Cache', publicData.meta && publicData.meta.cached ? 'HIT' : 'MISS');
+    return res.json(response);
+  } catch (error) {
+    console.error('Homepage aggregation API error:', error);
+    res.set('Cache-Control', 'no-store');
+    return res.json(emptyHomepagePayload({ degraded: true }));
+  }
+}
+
+app.get('/api/homepage/priority', handleHomepagePriority);
+app.get('/api/homepage/secondary', optionalAuth, handleHomepageSecondary);
+app.get('/api/homepage', optionalAuth, handleHomepageAggregation);
+app.get('/api/home', optionalAuth, handleHomepageAggregation);
+
+// ── Featured Sellers ────────────────────────────────────────────────────────
+// GET /api/featured-sellers — public; returns up to 5 pinned sellers with profile + listings
+app.get('/api/featured-sellers', async (req, res) => {
+  try {
+    const sellers = await fetchFeaturedSellersData();
+    res.json({ success: true, sellers });
   } catch (err) {
     console.error('Featured sellers error:', err);
     res.json({ success: true, sellers: [] });
@@ -6991,46 +7321,24 @@ app.get('/api/seller/items', requireAuth, async (req, res) => {
 // Categories API - Using MongoDB
 app.get('/api/categories', async (req, res) => {
   try {
-    const dns = require('dns');
-    dns.setServers(['8.8.8.8', '1.1.1.1']);
-    const db = mongoClient.db('bconnect');
-    const categories = await db.collection('categories').find({}).toArray();
-    
-    // If no categories in DB, return the standard 3 categories
-    if (!categories || categories.length === 0) {
-      const defaultCategories = [
-        { _id: 'product', name: 'product', icon: 'shopping-bag', description: 'Products for sale' },
-        { _id: 'service', name: 'service', icon: 'wrench', description: 'Services offered' },
-        { _id: 'housing', name: 'Housing/Rentals', icon: 'home', description: 'Housing and rentals' }
-      ];
-      return res.json({ success: true, categories: defaultCategories });
-    }
-    
-    return res.json({ success: true, categories: categories || [] });
+    const categories = await fetchCategoriesData();
+    return res.json({ success: true, categories });
   } catch (error) {
     console.error('Categories endpoint error:', error);
-    // Return default categories on error
-    const defaultCategories = [
-      { _id: 'product', name: 'product', icon: 'shopping-bag', description: 'Products for sale' },
-      { _id: 'service', name: 'service', icon: 'wrench', description: 'Services offered' },
-      { _id: 'housing', name: 'Housing/Rentals', icon: 'home', description: 'Housing and rentals' }
-    ];
-    return res.json({ success: true, categories: defaultCategories });
+    return res.json({ success: true, categories: DEFAULT_CATEGORIES });
   }
 });
 
 // Create category - Using MongoDB
 app.post('/api/categories', requireAuth, async (req, res) => {
   try {
-    const dns = require('dns');
-    dns.setServers(['8.8.8.8', '1.1.1.1']);
     const { name, description, icon, parent_id } = req.body;
 
     if (!name) {
       return res.status(400).json({ error: 'Category name is required' });
     }
 
-    const db = mongoClient.db('bconnect');
+    if (!db) return res.status(503).json({ error: 'Database not connected' });
     const result = await db.collection('categories').insertOne({
       name,
       description,
@@ -11473,16 +11781,19 @@ scheduleUnverifiedCleanup();
 // Initialize once per warm process. Vercel uses `ready` before dispatching a
 // request; local `npm start` still starts the traditional HTTP listener.
 const ready = (async () => {
-  const connected = await connectToMongoDB();
-  if (connected) {
-    try { await initializeDefaultCategories(); } catch (e) { console.warn('Category init skipped:', e.message); }
-  }
   if (process.env.VERCEL) {
+    const connected = await connectToMongoDB();
+    if (connected) {
+      try { await initializeDefaultCategories(); } catch (e) { console.warn('Category init skipped:', e.message); }
+    }
     if (waBot) console.warn('[WhatsApp Bot] Disabled on Vercel; use a persistent worker for WhatsApp.');
     return connected;
   }
+
+  // Start HTTP listener immediately so health checks and static pages respond right away
+  // even when MongoDB Atlas is unreachable or slow to connect.
   await new Promise((resolve) => {
-    app.listen(PORT, '0.0.0.0', async () => {
+    app.listen(PORT, '0.0.0.0', () => {
       const interfaces = os.networkInterfaces();
       let localIP = 'localhost';
       for (const name of Object.keys(interfaces)) {
@@ -11490,23 +11801,29 @@ const ready = (async () => {
           if (iface.family === 'IPv4' && !iface.internal) { localIP = iface.address; break; }
         }
       }
-      console.log(`\n[OK] Server running on port ${PORT}${connected ? '' : ' (degraded mode)'}`);
+      console.log(`\n[OK] Server running on port ${PORT}`);
       console.log(`[LOCAL]  Access from this device: http://localhost:${PORT}`);
       console.log(`[NETWORK] Access from other devices: http://${localIP}:${PORT}`);
       console.log(`Environment: ${process.env.NODE_ENV || 'development'}`);
-      if (connected) console.log('Connected to MongoDB Atlas\n');
-      else console.log('Database features are disabled until MONGODB_URI is configured.\n');
-      if (waBot) {
-        setTimeout(async () => {
-          try {
-            await waBot.startBot(db, genAI);
-            console.log('[WhatsApp Bot] Initialised  scan QR at /whatsapp-qr');
-          } catch (e) { console.warn('[WhatsApp Bot] Failed to start:', e.message); }
-        }, 2000);
-      }
       resolve();
     });
   });
+
+  const connected = await connectToMongoDB();
+  if (connected) {
+    console.log('Connected to MongoDB Atlas\n');
+    try { await initializeDefaultCategories(); } catch (e) { console.warn('Category init skipped:', e.message); }
+  } else {
+    console.log('Database features are disabled until MONGODB_URI is reachable.\n');
+  }
+  if (waBot) {
+    setTimeout(async () => {
+      try {
+        await waBot.startBot(db, genAI);
+        console.log('[WhatsApp Bot] Initialised  scan QR at /whatsapp-qr');
+      } catch (e) { console.warn('[WhatsApp Bot] Failed to start:', e.message); }
+    }, 2000);
+  }
   return connected;
 })();
 

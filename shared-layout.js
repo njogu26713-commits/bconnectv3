@@ -143,8 +143,18 @@
     }
     if (Notification.permission !== 'granted') throw new Error('permission-denied');
     if (!pushAuthToken()) throw new Error('not-signed-in');
-    var keyResponse = await fetch('/api/push/public-key');
-    var keyData = await keyResponse.json();
+    var keyData = null;
+    var secondarySrc = window._homeSecondaryPromise || (window._loadHomeSecondary ? window._loadHomeSecondary() : window._homeDataPromise);
+    if (secondarySrc) {
+      var homePayload = await secondarySrc.catch(function() { return null; });
+      if (homePayload && Object.prototype.hasOwnProperty.call(homePayload, 'pushPublicKey')) {
+        keyData = { enabled: Boolean(homePayload.pushPublicKey), publicKey: homePayload.pushPublicKey || '' };
+      }
+    }
+    if (!keyData) {
+      var keyResponse = await fetch('/api/push/public-key');
+      keyData = await keyResponse.json();
+    }
     if (!keyData.enabled || !keyData.publicKey) throw new Error('server-not-configured');
     var registration = await navigator.serviceWorker.ready;
     var subscription = await registration.pushManager.getSubscription();
@@ -696,16 +706,31 @@
       applyProfile(cached.profile);
       if (cached.savedAt && Date.now() - cached.savedAt < PROFILE_CACHE_TTL) return;
     }
-    fetch('/api/profile', {
-      headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' }
-    })
-    .then(function(r) { return r.ok ? r.json() : null; })
-    .then(function(data) {
-      if (!data || !data.profile) return;
-      applyProfile(data.profile);
-      try { localStorage.setItem(PROFILE_CACHE_KEY, JSON.stringify({ profile: data.profile, savedAt: Date.now() })); } catch (_) {}
-    })
-    .catch(function() {});
+    function fetchOwnProfile() {
+      fetch('/api/profile', {
+        headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' }
+      })
+      .then(function(r) { return r.ok ? r.json() : null; })
+      .then(function(data) {
+        if (!data || !data.profile) return;
+        applyProfile(data.profile);
+        try { localStorage.setItem(PROFILE_CACHE_KEY, JSON.stringify({ profile: data.profile, savedAt: Date.now() })); } catch (_) {}
+      })
+      .catch(function() {});
+    }
+    var profileHomeSrc = window._homeSecondaryPromise || window._homeDataPromise;
+    if (profileHomeSrc) {
+      profileHomeSrc.then(function(home) {
+        if (home && home.viewer && home.viewer.profile) {
+          applyProfile(home.viewer.profile);
+          try { localStorage.setItem(PROFILE_CACHE_KEY, JSON.stringify({ profile: home.viewer.profile, savedAt: Date.now() })); } catch (_) {}
+          return;
+        }
+        fetchOwnProfile();
+      }).catch(fetchOwnProfile);
+      return;
+    }
+    fetchOwnProfile();
   }
 
   // Expose global refresh so profile page can call it after saving
@@ -1004,28 +1029,43 @@
     });
   }
 
+  function applyNotificationsPayload(data) {
+    if (!data) return;
+    var badge = document.getElementById('bc-notif-badge');
+    if (badge) {
+      var count = data.unread_count || 0;
+      badge.textContent = count > 99 ? '99+' : String(count);
+      badge.style.display = count > 0 ? 'block' : 'none';
+    }
+    window._bcNotifications = data.notifications || [];
+    var panel = document.getElementById('bc-notif-panel');
+    if (panel && panel.style.display === 'flex') {
+      renderNotifications(window._bcNotifications);
+    }
+  }
+
   function fetchNotifications(silent) {
     var authTok = localStorage.getItem('auth_token') || localStorage.getItem('authToken') || localStorage.getItem('token') || localStorage.getItem('landlordToken');
     if (!authTok) return;
+    var notifHomeSrc = window._homeSecondaryPromise || window._homeDataPromise;
+    if (silent && notifHomeSrc && !window._bcHomeNotifHydrated) {
+      window._bcHomeNotifHydrated = true;
+      notifHomeSrc.then(function(home) {
+        if (home && home.viewer && Array.isArray(home.viewer.notifications)) {
+          applyNotificationsPayload(home.viewer);
+          return;
+        }
+        fetchNotifications(false);
+      }).catch(function() { fetchNotifications(false); });
+      return;
+    }
     fetch('/api/notifications', {
       headers: { 'Authorization': 'Bearer ' + authTok, 'Content-Type': 'application/json' }
     })
     .then(function(r) { return r.ok ? r.json() : null; })
     .then(function(data) {
       if (!data || !data.success) return;
-      // Update badge
-      var badge = document.getElementById('bc-notif-badge');
-      if (badge) {
-        var count = data.unread_count || 0;
-        badge.textContent = count > 99 ? '99+' : String(count);
-        badge.style.display = count > 0 ? 'block' : 'none';
-      }
-      // Re-render list if panel is open, or always cache
-      window._bcNotifications = data.notifications;
-      var panel = document.getElementById('bc-notif-panel');
-      if (panel && panel.style.display === 'flex') {
-        renderNotifications(data.notifications);
-      }
+      applyNotificationsPayload(data);
     })
     .catch(function(){});
   }

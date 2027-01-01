@@ -10,6 +10,8 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node server.js",
+    "build": "node --check server.js && node --check email.js && node --check sms.js && node --check api/index.js",
+    "lint": "node --check server.js && node --check email.js && node --check sms.js && node --check api/index.js && node --check whatsapp-bot/index.js",
     "setup-db": "echo 'Run database-setup.sql in your Supabase SQL editor'",
     "test-api": "node test-api.js"
   },

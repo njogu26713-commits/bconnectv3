@@ -28,10 +28,20 @@
     if (window.__bcProfileCache) return Promise.resolve(window.__bcProfileCache);
     var token = getToken();
     if (!token) return Promise.resolve(null);
-    return fetch(API_BASE + '/api/profile', { headers: { 'Authorization': 'Bearer ' + token } })
-      .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (d) { return d ? (d.profile || null) : null; })
-      .catch(function () { return null; });
+    var doFetch = function () {
+      return fetch(API_BASE + '/api/profile', { headers: { 'Authorization': 'Bearer ' + token } })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (d) { return d ? (d.profile || null) : null; })
+        .catch(function () { return null; });
+    };
+    var homeSrc = window._homeSecondaryPromise || window._homeDataPromise;
+    if (homeSrc) {
+      return homeSrc.then(function (home) {
+        if (home && home.viewer && home.viewer.profile) return home.viewer.profile;
+        return doFetch();
+      }).catch(doFetch);
+    }
+    return doFetch();
   }
 
   /* ── CSS ── */

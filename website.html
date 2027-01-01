@@ -4,7 +4,60 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>BConnect - Everything you need, All in one place</title>
-  <script>window._homeDataPromise=fetch('/api/homepage').then(function(r){return r.ok?r.json():null;}).catch(function(){return null;});</script>
+  <script>
+    (function () {
+      var authHeaders = {};
+      try {
+        var t = localStorage.getItem('auth_token') || localStorage.getItem('authToken') || localStorage.getItem('token') || localStorage.getItem('landlordToken');
+        if (t) authHeaders['Authorization'] = 'Bearer ' + t;
+      } catch (_) {}
+
+      // Stage 1 (Priority): immediately fetch above-the-fold data (carousel, featured, recommendations & top sellers)
+      window._homePriorityPromise = fetch('/api/homepage?tier=priority')
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .catch(function () { return null; });
+
+      // Stage 2 (Secondary): lazy-loaded after priority content renders (or on demand when opening modals)
+      var _secondaryStarted = false;
+      window._homeSecondaryPromise = null;
+      function applySecondaryStats(d) {
+        if (!d || !d.stats) return;
+        var map = { 'stat-listings': d.stats.listings, 'stat-users': d.stats.users, 'stat-categories': d.stats.categories };
+        Object.keys(map).forEach(function (id) {
+          var el = document.getElementById(id);
+          if (el && map[id] > 0) {
+            el.setAttribute('data-target', String(map[id]));
+            if (el.dataset.counted === '1') el.textContent = map[id] + (el.dataset.suffix || '');
+          }
+        });
+      }
+      window._loadHomeSecondary = function () {
+        if (!_secondaryStarted) {
+          _secondaryStarted = true;
+          window._homeSecondaryPromise = fetch('/api/homepage?tier=secondary', { headers: authHeaders })
+            .then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (d) { applySecondaryStats(d); return d; })
+            .catch(function () { return null; });
+        }
+        return window._homeSecondaryPromise;
+      };
+
+      // Schedule Stage 2 after Stage 1 resolves so it never competes with first paint
+      window._homePriorityPromise.finally(function () {
+        var schedule = window.requestIdleCallback || function (cb) { setTimeout(cb, 50); };
+        schedule(function () { window._loadHomeSecondary(); }, { timeout: 1200 });
+      });
+
+      // Backward-compatible combined promise (merges both tiers when needed)
+      window._homeDataPromise = Promise.all([window._homePriorityPromise, Promise.resolve().then(function () {
+        return window._homeSecondaryPromise || window._loadHomeSecondary();
+      })]).then(function (parts) {
+        var p = parts[0], s = parts[1];
+        if (!p && !s) return null;
+        return Object.assign({}, p || {}, s || {});
+      });
+    })();
+  </script>
   <style>
     * {
       margin: 0;
@@ -2723,10 +2776,15 @@
       const container = document.getElementById('listings-container');
       container.innerHTML = skelCards(5);
       try {
-        const fsRes = await fetch('/api/featured-sellers').catch(() => null);
-        if (fsRes && fsRes.ok) {
-          const fsData = await fsRes.json();
-          if (fsData.sellers && fsData.sellers.length > 0) {
+        const priorityData = await window._homePriorityPromise;
+        let fsData = priorityData && Array.isArray(priorityData.featuredSellers)
+          ? { success: true, sellers: priorityData.featuredSellers }
+          : null;
+        if (!fsData) {
+          const fsRes = await fetch('/api/featured-sellers').catch(() => null);
+          if (fsRes && fsRes.ok) fsData = await fsRes.json();
+        }
+        if (fsData && fsData.sellers && fsData.sellers.length > 0) {
             container.innerHTML = fsData.sellers.map((seller) => {
               const sellerName   = seller.name;
               const avatarLetter = sellerName.charAt(0).toUpperCase() || 'S';
@@ -2777,14 +2835,15 @@
             container.querySelectorAll('.ts-item-card-img').forEach(img => attachBcLoader(img));
             return;
           }
-        }
-        // Fallback: show listings from homepage data
+        // Fallback: show recommendations from priority data immediately, pulling services/housing only if available
         let products = [], services = [], housing = [];
-        const homeData = await window._homeDataPromise;
-        if (homeData) {
-          if (homeData.products) products = homeData.products.slice(0, 20);
-          if (homeData.services) services = homeData.services.slice(0, 10).map(s => ({ ...s, _isService: true, _type: 'service' }));
-          if (homeData.housing) housing = homeData.housing.slice(0, 10).map(h => ({ ...h, _isHousing: true, _type: 'housing' }));
+        if (priorityData && priorityData.products) {
+          products = priorityData.products.slice(0, 20);
+        }
+        if (window._homeSecondaryPromise) {
+          const secondaryData = await window._homeSecondaryPromise;
+          if (secondaryData && secondaryData.services) services = secondaryData.services.slice(0, 10).map(s => ({ ...s, _isService: true, _type: 'service' }));
+          if (secondaryData && secondaryData.housing) housing = secondaryData.housing.slice(0, 10).map(h => ({ ...h, _isHousing: true, _type: 'housing' }));
         }
         const buckets = [products, services, housing].filter(b => b.length > 0);
         const seen = new Set();
@@ -3041,11 +3100,11 @@
           } catch { return []; }
         }
 
-        // Use pre-fetched homepage data (already in flight since <head>)
+        // Use priority above-the-fold payload immediately (already in flight since <head>)
         let usedSliders = false;
+        const priorityData = await window._homePriorityPromise;
         try {
-          const homeData = await window._homeDataPromise;
-          const rawSliders = homeData ? homeData.sliders || [] : [];
+          const rawSliders = priorityData ? priorityData.sliders || [] : [];
           const activeSlides = rawSliders.filter(s => s.active).sort((a, b) => (a.order || 0) - (b.order || 0));
           if (activeSlides.length > 0) {
             clearCarouselSkels();
@@ -3063,13 +3122,12 @@
 
         if (usedSliders) return;
 
-        const homeData2 = await window._homeDataPromise;
-        const allItems = homeData2 ? (homeData2.products || []) : await apiFetch(`${API_BASE_URL}/api/products?limit=20`);
-        const services = homeData2 ? (homeData2.services || []) : await apiFetch(`${API_BASE_URL}/api/services`);
+        const allItems = priorityData ? (priorityData.products || []) : await apiFetch(`${API_BASE_URL}/api/products?limit=20`);
+        const services = [];
 
         clearCarouselSkels();
 
-        // Take up to 3 from each category
+        // Take up to 3 from each category (paint products carousel immediately without waiting on services tier)
         const propItems = allItems.filter(i => !((i.category||'').toLowerCase().includes('product'))).slice(0, 3);
         const prodItems = allItems.filter(i => (i.category||'').toLowerCase().includes('product')).slice(0, 3);
         const svcItems  = services.slice(0, 3);
@@ -3164,11 +3222,11 @@
       const row = document.getElementById('featured-row');
       row.innerHTML = skelFeatCards(5);
       try {
-        const homeData = await window._homeDataPromise;
+        const homeData = await window._homePriorityPromise;
         let items = homeData ? (homeData.featured || []) : [];
 
-        // Fall back to API if cache missed
-        if (!items.length) {
+        // Fall back to individual API only if the priority request itself failed
+        if (!items.length && !homeData) {
           try {
             const res = await fetchWithAuth(`${API_BASE_URL}/api/products?premium=featured&limit=12`);
             if (res.ok) { const data = await res.json(); items = data.products || []; }
@@ -3178,7 +3236,7 @@
         if (!items.length && homeData && homeData.products) {
           items = homeData.products.slice(0, 8);
         }
-        if (!items.length) {
+        if (!items.length && !homeData) {
           const fallRes = await fetchWithAuth(`${API_BASE_URL}/api/products?limit=8`);
           if (fallRes.ok) {
             const fallData = await fallRes.json();
@@ -3247,6 +3305,7 @@
             requestAnimationFrame(step);
           } else {
             el.textContent = target + suffix;
+            el.dataset.counted = '1';
             el.classList.add('pop');
             el.addEventListener('animationend', () => el.classList.remove('pop'), { once: true });
           }
@@ -3417,12 +3476,21 @@
       container.innerHTML = '<p style="text-align: center; color: var(--gray-500); padding: 2rem;">Loading properties...</p>';
       
       try {
-        const response = await fetchWithAuth(`${API_BASE_URL}/api/products?category=housing`);
-        
-        if (response.ok) {
-          const data = await response.json();
-          if (data.products && data.products.length > 0) {
-            container.innerHTML = data.products.map(property => `
+        const secondaryData = await (window._loadHomeSecondary ? window._loadHomeSecondary() : window._homeDataPromise);
+        let properties = secondaryData && Array.isArray(secondaryData.housing) ? secondaryData.housing : null;
+        let ok = properties !== null;
+        if (!ok) {
+          const response = await fetchWithAuth(`${API_BASE_URL}/api/products?category=housing`);
+          ok = response.ok;
+          if (ok) {
+            const data = await response.json();
+            properties = data.products || [];
+          }
+        }
+
+        if (ok) {
+          if (properties && properties.length > 0) {
+            container.innerHTML = properties.map(property => `
               <div class="modal-item-card">
                 <span class="modal-item-image"></span>
                 <h3 class="modal-item-title">${property.title || property.name || 'Property'}</h3>
@@ -3451,11 +3519,16 @@
       container.innerHTML = '<p style="text-align: center; color: var(--gray-500); padding: 2rem;">Loading services...</p>';
       
       try {
-        const response = await fetchWithAuth(`${API_BASE_URL}/api/services?limit=12`);
-        const data = await response.json();
+        const secondaryData = await (window._loadHomeSecondary ? window._loadHomeSecondary() : window._homeDataPromise);
+        let services = secondaryData && Array.isArray(secondaryData.services) ? secondaryData.services : null;
+        if (!services) {
+          const response = await fetchWithAuth(`${API_BASE_URL}/api/services?limit=12`);
+          const data = await response.json();
+          services = data.services || [];
+        }
         
-        if (data.services && data.services.length > 0) {
-          container.innerHTML = data.services.map(service => `
+        if (services.length > 0) {
+          container.innerHTML = services.map(service => `
             <div class="modal-item-card">
               <span class="modal-item-image"></span>
               <h3 class="modal-item-title">${service.title || service.name || 'Service'}</h3>
