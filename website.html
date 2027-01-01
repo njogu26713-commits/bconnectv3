@@ -2293,17 +2293,20 @@
     .bc-arc-2 { animation:bc-rot-ccw 1.7s linear infinite; transform-origin:50% 50%; transform-box:view-box; }
     .bc-arc-3 { animation:bc-rot-cw  3.2s linear infinite; transform-origin:50% 50%; transform-box:view-box; }
 
-    /* Home-page visual rule: use one consistent corner radius everywhere. */
-    *, *::before, *::after { border-radius: 5px !important; }
+    /* Home-page visual rule: keep 5px radius on cards, containers, and inputs while letting avatars, dots, arrows, and pills keep their shape. */
+    .feat-card, .ts-item-card, .ts-slot, .action-card, .user-card,
+    .modal-item-card, .ld-modal, .mc-card, .mc-skel, .mc-track-wrap,
+    .hero-search-bar, .hero-search-input, .hero-search-select, .hero-search-btn,
+    input:not([type="radio"]):not([type="checkbox"]), textarea, select { border-radius: 5px !important; }
 
-    /* Home-page card layout rule: keep the space between cards compact and consistent. */
+    /* Home-page card layout rule: compact 4px on mobile, wider breathing room on tablet/desktop via --bc-card-gap. */
     .mc-track,
     .featured-row,
     .quick-actions,
     .user-actions,
     .listings,
     .ts-items-row,
-    .overview-grid { gap: 4px !important; }
+    .overview-grid { gap: var(--bc-card-gap, 4px) !important; }
   </style>
 <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
 <link rel="stylesheet" href="/theme.css">
@@ -2357,23 +2360,23 @@
       <div class="logo">BConnect</div>
       <div class="nav-section">
         <div class="nav-label">Explore</div>
-        <a class="nav-link active" href="/" aria-current="page"><span class="nav-icon">⌂</span> Home</a>
-        <a class="nav-link" href="housing"><span class="nav-icon">⌂</span> Housing</a>
-        <a class="nav-link" href="products"><span class="nav-icon">▣</span> Marketplace</a>
-        <a class="nav-link" href="services"><span class="nav-icon">⚒</span> Services</a>
-        <a class="nav-link" href="events"><span class="nav-icon">□</span> Events &amp; Tickets</a>
+        <a class="nav-link active" href="/" aria-current="page"><span class="nav-icon"><i data-lucide="home" style="width:16px;height:16px;flex-shrink:0"></i></span> Home</a>
+        <a class="nav-link" href="housing"><span class="nav-icon"><i data-lucide="building-2" style="width:16px;height:16px;flex-shrink:0"></i></span> Housing</a>
+        <a class="nav-link" href="products"><span class="nav-icon"><i data-lucide="shopping-bag" style="width:16px;height:16px;flex-shrink:0"></i></span> Marketplace</a>
+        <a class="nav-link" href="services"><span class="nav-icon"><i data-lucide="wrench" style="width:16px;height:16px;flex-shrink:0"></i></span> Services</a>
+        <a class="nav-link" href="events"><span class="nav-icon"><i data-lucide="ticket" style="width:16px;height:16px;flex-shrink:0"></i></span> Events &amp; Tickets</a>
       </div>
       <div class="nav-section">
         <div class="nav-label">Manage</div>
-        <a class="nav-link" href="payrent"><span class="nav-icon">$</span> Pay Rent</a>
-        <a class="nav-link" href="orders"><span class="nav-icon">≡</span> Orders</a>
-        <a class="nav-link" href="ai-assistant"><span class="nav-icon">✦</span> AI Assistant</a>
-        <a class="nav-link" href="support"><span class="nav-icon">⚙</span> Settings</a>
+        <a class="nav-link" href="payrent"><span class="nav-icon"><i data-lucide="credit-card" style="width:16px;height:16px;flex-shrink:0"></i></span> Pay Rent</a>
+        <a class="nav-link" href="orders"><span class="nav-icon"><i data-lucide="clipboard-list" style="width:16px;height:16px;flex-shrink:0"></i></span> Orders</a>
+        <a class="nav-link" href="ai-assistant"><span class="nav-icon"><i data-lucide="bot" style="width:16px;height:16px;flex-shrink:0"></i></span> AI Assistant</a>
+        <a class="nav-link" href="support"><span class="nav-icon"><i data-lucide="settings" style="width:16px;height:16px;flex-shrink:0"></i></span> Settings</a>
       </div>
       <div class="nav-section">
         <div class="nav-label">Need help?</div>
-        <a class="nav-link" href="contact"><span class="nav-icon">☎</span> Contact Us</a>
-        <a class="nav-link" href="login#signup"><span class="nav-icon">+</span> Create Account</a>
+        <a class="nav-link" href="contact"><span class="nav-icon"><i data-lucide="phone" style="width:16px;height:16px;flex-shrink:0"></i></span> Contact Us</a>
+        <a class="nav-link" href="login#signup"><span class="nav-icon"><i data-lucide="user-plus" style="width:16px;height:16px;flex-shrink:0"></i></span> Create Account</a>
       </div>
     </aside>
 
@@ -2390,7 +2393,7 @@
           </div>
           <div class="hero-search-bar">
             <svg class="hero-search-icon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-            <input class="hero-search-input" type="text" placeholder="Search properties, products, services" oninput="handleHeroSearch(this.value)" autocomplete="off" />
+            <input class="hero-search-input" type="text" placeholder="Search properties, products, services" oninput="handleHeroSearch(this.value)" onkeydown="if(event.key==='Enter')submitHeroSearch()" autocomplete="off" />
             <div class="hero-search-filters">
               <select class="hero-search-select" onchange="handleHeroSearch(document.querySelector('.hero-search-input').value)">
                 <option value="">All</option>
@@ -2399,7 +2402,7 @@
                 <option value="services">Services</option>
               </select>
             </div>
-            <button class="hero-search-btn" onclick="navigateTo('products')">Search</button>
+            <button class="hero-search-btn" onclick="submitHeroSearch()">Search</button>
           </div>
           <div class="hero-stats">
             <div class="hero-stat">
@@ -2563,19 +2566,25 @@
     }
     
     function navigateTo(page) {
-      window.location.href = page;
+      if (typeof window.__bcNavigate === 'function') {
+        window.__bcNavigate(page);
+      } else {
+        window.location.href = page;
+      }
     }
 
-    function handleHeroSearch(query) {
+    function submitHeroSearch() {
+      const input = document.querySelector('.hero-search-input');
       const select = document.querySelector('.hero-search-select');
+      const q = (input ? input.value : '').trim();
       const category = select ? select.value : '';
+      const dest = category === 'housing' ? 'housing' : category === 'services' ? 'services' : 'products';
+      navigateTo(q ? dest + '?q=' + encodeURIComponent(q) : dest);
+    }
+
+    function handleHeroSearch() {
       const btn = document.querySelector('.hero-search-btn');
-      if (query.trim()) {
-        const dest = category === 'housing' ? 'housing' : category === 'services' ? 'services' : 'products';
-        btn.onclick = () => navigateTo(dest + '?q=' + encodeURIComponent(query.trim()));
-      } else {
-        btn.onclick = () => navigateTo('products');
-      }
+      if (btn) btn.onclick = submitHeroSearch;
     }
     
     // Format price to KES

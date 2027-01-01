@@ -1424,7 +1424,7 @@ body {
       <li class="sidebar-item" onclick="window.location.href='support'"><i data-lucide="settings" style="width:16px;height:16px;flex-shrink:0"></i> Settings</li>
       <hr class="sidebar-divider">
       <li class="sidebar-item ai-nav-item" onclick="window.location.href='ai-assistant'"><i data-lucide="bot" style="width:16px;height:16px;flex-shrink:0"></i> AI Assistant</li>
-      <li class="sidebar-contact-item" onclick="window.location.href='contact'"><i data-lucide="phone" style="width:16px;height:16px;flex-shrink:0;stroke:#fff"></i> Contact Us</li>
+      <li class="sidebar-contact-item" onclick="window.location.href='contact'"><i data-lucide="phone" style="width:16px;height:16px;flex-shrink:0"></i> Contact Us</li>
     </ul>
   </aside>
 
@@ -1714,6 +1714,7 @@ async function loadProducts() {
     const urlSeller   = urlParams.get('seller') || '';
     const urlLocation = urlParams.get('location') || '';
     const urlSellerName = urlParams.get('seller_name') || '';
+    const urlQuery = (urlParams.get('q') || '').trim();
 
     let fetchUrl = '/api/products';
     const qs = [];
@@ -1727,7 +1728,15 @@ async function loadProducts() {
     allItems   = raw.filter(isProductItem);
 
     populateDropdowns(allItems, urlSeller, urlLocation, urlSellerName);
-    renderGrid(allItems, !urlSeller && !urlLocation);
+    if (urlQuery) {
+      const sideInput = document.getElementById('sidebar-search-input');
+      const mobInput = document.querySelector('input[placeholder="Search products..."]');
+      if (sideInput) sideInput.value = urlQuery;
+      if (mobInput) mobInput.value = urlQuery;
+      handleSearch(urlQuery);
+    } else {
+      renderGrid(allItems, !urlSeller && !urlLocation);
+    }
 
     // Show active filter banner if pre-filtered
     if (urlSeller || urlLocation) {

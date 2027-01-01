@@ -24,7 +24,7 @@
 .sidebar .sidebar-item,.sidebar .nav-item,.sidebar .sb-prop-btn,.sidebar .sb-add-btn{display:flex!important;align-items:center!important;gap:.75rem!important;width:100%!important;min-height:40px!important;padding:.65rem .85rem!important;margin-bottom:.2rem!important;border:1px solid transparent!important;border-radius:10px!important;background:transparent!important;color:#475569!important;font-size:.87rem!important;font-weight:600!important;text-align:left!important;box-shadow:none!important;transform:none!important}
 .sidebar .sidebar-item:hover,.sidebar .nav-item:hover,.sidebar .sb-prop-btn:hover,.sidebar .sb-add-btn:hover{background:#f1f5f9!important;border-color:#cbd5e1!important;color:#1e3a8a!important;transform:none!important}
 .sidebar .sidebar-item.active,.sidebar .nav-item.active,.sidebar .sb-prop-btn.active{background:#e8eef8!important;border-color:#bfdbfe!important;color:#1e3a8a!important;box-shadow:0 4px 14px rgba(30,58,138,.12)!important}
-.sidebar .sidebar-item svg,.sidebar .nav-item svg{color:currentColor!important;stroke:currentColor!important;opacity:.9!important;flex-shrink:0}
+.sidebar .sidebar-item svg,.sidebar .sidebar-contact-item svg,.sidebar .nav-item svg,.sidebar .nav-link svg,.sidebar .sb-nav-btn svg{width:16px!important;height:16px!important;color:currentColor!important;stroke:currentColor!important;stroke-width:2!important;opacity:.9!important;flex-shrink:0!important}
 @media(min-width:901px){
   .sidebar{position:fixed!important;left:0!important;top:80px!important;bottom:0!important;height:calc(100vh - 80px)!important;min-height:0!important;overflow-y:auto!important;overflow-x:hidden!important;z-index:8000!important;scrollbar-width:thin;scrollbar-color:#cbd5e1 #fff}
   .page-layout{display:block!important}
@@ -34,6 +34,7 @@
 @media(max-width:900px){.page-layout>.sidebar{display:none!important}}
 @media(max-width:880px){#bc-header .bc-burger{display:inline-block}#bc-header nav.bc-nav{display:none;flex-direction:column;align-items:stretch;width:100%;padding-top:8px}#bc-header.bc-open nav.bc-nav{display:flex}}
 @media(max-width:640px){#bc-header{position:fixed;top:0;left:0;right:0;width:100%;z-index:9000}#bc-header nav.bc-nav{display:none!important}#bc-header .bc-inner{justify-content:center;padding:10px 16px}#bc-page-content{padding-top:72px!important}}
+@media(prefers-reduced-motion:no-preference){@view-transition{navigation:auto}#bc-header{view-transition-name:bc-header}aside.sidebar{view-transition-name:bc-sidebar}#bc-bottom-nav{view-transition-name:bc-bottom-nav}::view-transition-old(root),::view-transition-new(root){animation-duration:140ms;animation-timing-function:cubic-bezier(.4,0,.2,1)}::view-transition-old(bc-header),::view-transition-new(bc-header),::view-transition-old(bc-sidebar),::view-transition-new(bc-sidebar),::view-transition-old(bc-bottom-nav),::view-transition-new(bc-bottom-nav){animation:none;mix-blend-mode:normal}}
 </style>
 <header id="bc-header" data-bc-server-header>
   <div class="bc-inner">

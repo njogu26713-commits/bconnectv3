@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>BConnect — Marketplace, Housing, Services &amp; Events</title>
+  <meta name="description" content="Shop products, find rentals, discover services, pay rent, and book events in one place with BConnect.">
+  <link rel="icon" type="image/png" href="/bconnect-badge-nobg.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <meta name="theme-color" content="#0f1e3d">
+  <link rel="stylesheet" href="/theme.css">
+  <style>
+    html, body {
+      height: 100%;
+      margin: 0;
+      padding: 0 !important;
+      overflow: hidden;
+      background: #f8fafc;
+      font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+
+    #bc-shell-viewport {
+      position: fixed;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      left: 0;
+      background: #f8fafc;
+      overflow: hidden;
+      z-index: 1;
+    }
+
+    @media (min-width: 901px) {
+      body.bc-side #bc-shell-viewport {
+        left: 240px;
+        top: 60px;
+        right: 0;
+        bottom: 0;
+      }
+    }
+
+    @media (max-width: 640px) {
+      #bc-shell-viewport {
+        top: 46px;
+        bottom: 0;
+      }
+      body:has(#bc-bottom-nav) #bc-shell-viewport {
+        bottom: calc(56px + env(safe-area-inset-bottom, 0px));
+      }
+    }
+
+    .bc-shell-frame {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      border: 0;
+      background: #f8fafc;
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      z-index: 1;
+      transition: opacity 120ms cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    .bc-shell-frame.active {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+      z-index: 2;
+    }
+
+    #bc-shell-loader {
+      position: fixed;
+      top: 0;
+      left: 0;
+      height: 2.5px;
+      width: 0;
+      z-index: 25000;
+      pointer-events: none;
+      opacity: 0;
+      background: linear-gradient(90deg, #1e3a8a, #3b82f6, #60a5fa);
+      transition: width 0.4s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease;
+    }
+  </style>
+  <script>
+    window.__bcIsAppShell = true;
+    (function () {
+      var p = (window.location.pathname || '/').replace(/\/+$/, '').split('/').pop().toLowerCase().replace(/\.html$/, '');
+      if (!p || p === 'home') p = 'website';
+      window.__bcActivePage = p;
+    })();
+  </script>
+  <script src="/shared-layout.js?v=28"></script>
+</head>
+<body>
+  <div id="bc-shell-loader" aria-hidden="true"></div>
+  <main id="bc-shell-viewport" aria-live="polite"></main>
+
+  <script>
+  (function () {
+    var SHELL_PAGES = {
+      website: 1, home: 1, products: 1, product: 1, services: 1, service: 1,
+      housing: 1, events: 1, ticket: 1, orders: 1, payrent: 1, cart: 1,
+      'ai-assistant': 1, support: 1, contact: 1, settings: 1,
+      about: 1, features: 1, solutions: 1,
+      'landlord-dashboard': 1, 'tenant-dashboard': 1, 'tenant-portal': 1,
+      'seller-dashboard': 1, 'organizer-dashboard': 1
+    };
+    var MAX_CACHED_FRAMES = 6;
+    var viewport = document.getElementById('bc-shell-viewport');
+    var loader = document.getElementById('bc-shell-loader');
+    var loaderTimer = null;
+    var framePool = new Map(); // key -> { iframe, page, key, cleanUrl, loaded, title }
+    var activeKey = null;
+
+    function startLoader() {
+      clearTimeout(loaderTimer);
+      loader.style.transition = 'none';
+      loader.style.width = '0%';
+      loader.style.opacity = '1';
+      void loader.offsetWidth;
+      loader.style.transition = 'width .45s cubic-bezier(.22,1,.36,1),opacity .18s ease';
+      loader.style.width = '70%';
+      loaderTimer = setTimeout(function () { loader.style.width = '88%'; }, 450);
+    }
+
+    function finishLoader() {
+      clearTimeout(loaderTimer);
+      loader.style.width = '100%';
+      loader.style.opacity = '0';
+    }
+
+    function parseRoute(rawUrl) {
+      var u;
+      try {
+        u = new URL(rawUrl || window.location.href, window.location.origin);
+      } catch (_) {
+        return null;
+      }
+      if (u.origin !== window.location.origin) {
+        return { external: true, href: u.href };
+      }
+      var cleanPath = (u.pathname || '/').replace(/\/+$/, '') || '/';
+      var seg = cleanPath === '/' ? '' : cleanPath.split('/').pop().toLowerCase();
+      var page = seg.replace(/\.html$/, '');
+      if (!page || page === 'home') page = 'website';
+
+      var params = new URLSearchParams(u.search);
+      params.delete('bc_view');
+      params.delete('bc_raw');
+      var cleanQs = params.toString();
+      var cleanPathOut = page === 'website' ? '/' : '/' + page;
+      var cleanUrl = cleanPathOut + (cleanQs ? '?' + cleanQs : '') + (u.hash || '');
+
+      if (!SHELL_PAGES[page]) {
+        return { standalone: true, href: u.pathname + (cleanQs ? '?' + cleanQs : '') + (u.hash || ''), page: page };
+      }
+
+      var frameParams = new URLSearchParams(cleanQs);
+      frameParams.set('bc_view', '1');
+      var frameUrl = (page === 'website' ? '/website' : '/' + page) + '?' + frameParams.toString() + (u.hash || '');
+      var key = cleanPathOut + (cleanQs ? '?' + cleanQs : '');
+      return { page: page, key: key, cleanUrl: cleanUrl, frameUrl: frameUrl, hash: u.hash || '' };
+    }
+
+    function syncActiveNav(page) {
+      window.__bcActivePage = page;
+      var header = document.getElementById('bc-header');
+      if (header) {
+        header.classList.remove('bc-open');
+        if (page === 'payrent') {
+          header.classList.add('bc-payrent-header');
+          document.body.classList.add('bc-payrent-page');
+        } else {
+          header.classList.remove('bc-payrent-header');
+          document.body.classList.remove('bc-payrent-page');
+        }
+        header.querySelectorAll('nav.bc-nav a').forEach(function (a) {
+          var href = (a.getAttribute('href') || '').split('?')[0].split('#')[0].replace(/^\//, '').replace(/\.html$/, '').toLowerCase();
+          if (!href || href === 'home') href = 'website';
+          var isMatch = href === page ||
+            (page === 'product' && href === 'products') ||
+            (page === 'service' && href === 'services') ||
+            (page === 'ticket' && href === 'events') ||
+            ((page === 'tenant-portal') && href === 'tenant-dashboard');
+          a.classList.toggle('active', isMatch);
+        });
+      }
+      var bnav = document.getElementById('bc-bottom-nav');
+      if (bnav) {
+        var bottomMatches = {
+          website: ['website', '/', ''],
+          products: ['products', 'product'],
+          services: ['services', 'service'],
+          housing: ['housing', 'tenant-dashboard', 'tenant-portal', 'landlord-dashboard']
+        };
+        var matchedPrimary = false;
+        bnav.querySelectorAll('a').forEach(function (a) {
+          var href = (a.getAttribute('href') || '').split('?')[0].split('#')[0].replace(/^\//, '').replace(/\.html$/, '').toLowerCase();
+          var list = bottomMatches[href] || [href];
+          var hit = list.indexOf(page) !== -1;
+          if (hit) matchedPrimary = true;
+          a.classList.toggle('active', hit);
+        });
+        var moreBtn = bnav.querySelector('.bc-more-btn');
+        if (moreBtn) moreBtn.classList.toggle('active', !matchedPrimary);
+      }
+      var overlay = document.getElementById('bc-more-overlay');
+      var drawer = document.getElementById('bc-more-drawer');
+      if (overlay) overlay.classList.remove('open');
+      if (drawer) drawer.classList.remove('open');
+    }
+
+    function updateViewportMetrics() {
+      if (window.innerWidth > 900) {
+        viewport.style.top = '';
+        return;
+      }
+      var header = document.getElementById('bc-header');
+      if (header && header.offsetHeight > 0) {
+        viewport.style.top = header.offsetHeight + 'px';
+      }
+    }
+
+    function touchLru(key) {
+      var entry = framePool.get(key);
+      if (!entry) return;
+      framePool.delete(key);
+      framePool.set(key, entry);
+      while (framePool.size > MAX_CACHED_FRAMES) {
+        var oldestKey = framePool.keys().next().value;
+        if (oldestKey === activeKey) break;
+        var oldest = framePool.get(oldestKey);
+        if (oldest && oldest.iframe && oldest.iframe.parentNode) {
+          oldest.iframe.parentNode.removeChild(oldest.iframe);
+        }
+        framePool.delete(oldestKey);
+      }
+    }
+
+    function activateEntry(entry, opts) {
+      opts = opts || {};
+      framePool.forEach(function (item) {
+        item.iframe.classList.toggle('active', item.key === entry.key);
+      });
+      activeKey = entry.key;
+      touchLru(entry.key);
+      syncActiveNav(entry.page);
+
+      if (entry.title) document.title = entry.title;
+
+      if (!opts.fromPopstate) {
+        var current = window.location.pathname + window.location.search + window.location.hash;
+        if (current !== entry.cleanUrl) {
+          if (opts.replace) {
+            history.replaceState({ bcKey: entry.key, bcUrl: entry.cleanUrl }, '', entry.cleanUrl);
+          } else {
+            history.pushState({ bcKey: entry.key, bcUrl: entry.cleanUrl }, '', entry.cleanUrl);
+          }
+        }
+      }
+
+      if (entry.loaded) finishLoader();
+      else startLoader();
+    }
+
+    function navigate(rawUrl, opts) {
+      opts = opts || {};
+      var route = parseRoute(rawUrl);
+      if (!route) return;
+      if (route.external || route.standalone) {
+        window.location.href = route.href;
+        return;
+      }
+
+      // Clicking the active tab scrolls smoothly to the top
+      if (route.key === activeKey && !opts.forceReload && !opts.fromPopstate) {
+        var cur = framePool.get(activeKey);
+        if (cur && cur.iframe && cur.iframe.contentWindow) {
+          if (route.hash) {
+            try { cur.iframe.contentWindow.location.hash = route.hash; } catch (_) {}
+          } else {
+            try { cur.iframe.contentWindow.scrollTo({ top: 0, behavior: 'smooth' }); } catch (_) {}
+          }
+        }
+        return;
+      }
+
+      var existing = framePool.get(route.key);
+      if (existing && !opts.forceReload) {
+        existing.cleanUrl = route.cleanUrl;
+        activateEntry(existing, opts);
+        if (route.hash && existing.loaded) {
+          try { existing.iframe.contentWindow.location.hash = route.hash; } catch (_) {}
+        }
+        return;
+      }
+
+      if (existing) {
+        if (existing.iframe.parentNode) existing.iframe.parentNode.removeChild(existing.iframe);
+        framePool.delete(route.key);
+      }
+
+      var iframe = document.createElement('iframe');
+      iframe.className = 'bc-shell-frame';
+      iframe.src = route.frameUrl;
+      iframe.setAttribute('data-bc-key', route.key);
+      iframe.setAttribute('title', 'BConnect — ' + route.page);
+      iframe.setAttribute('allow', 'geolocation; clipboard-write; payment');
+
+      var entry = {
+        iframe: iframe,
+        page: route.page,
+        key: route.key,
+        cleanUrl: route.cleanUrl,
+        loaded: false,
+        title: ''
+      };
+
+      iframe.addEventListener('load', function () {
+        entry.loaded = true;
+        try {
+          var docTitle = iframe.contentDocument && iframe.contentDocument.title;
+          if (docTitle) entry.title = docTitle;
+        } catch (_) {}
+        if (activeKey === entry.key) {
+          if (entry.title) document.title = entry.title;
+          finishLoader();
+        }
+      });
+
+      framePool.set(route.key, entry);
+      viewport.appendChild(iframe);
+      activateEntry(entry, opts);
+    }
+
+    window.__bcShellNavigate = navigate;
+
+    // Intercept clicks inside shell chrome (sidebar, top bar, bottom nav, more drawer, profile menu)
+    document.addEventListener('click', function (e) {
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+      var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+      if (!a || a.hasAttribute('download') || (a.target && a.target !== '_self')) return;
+      var raw = a.getAttribute('href') || '';
+      if (!raw || raw.charAt(0) === '#' || /^(mailto:|tel:|javascript:)/i.test(raw)) return;
+      var route = parseRoute(raw);
+      if (!route || route.external || route.standalone) return;
+      e.preventDefault();
+      navigate(route.cleanUrl);
+    }, true);
+
+    // Handle navigation & metadata messages from embedded views
+    window.addEventListener('message', function (e) {
+      if (e.origin !== window.location.origin || !e.data || typeof e.data !== 'object') return;
+      var fromEntry = null;
+      framePool.forEach(function (entry) {
+        if (entry.iframe.contentWindow === e.source) fromEntry = entry;
+      });
+      if (!fromEntry) return;
+
+      if (e.data.type === 'bc:nav' && e.data.url) {
+        navigate(e.data.url);
+      } else if (e.data.type === 'bc:title' && e.data.title) {
+        fromEntry.title = e.data.title;
+        if (activeKey === fromEntry.key) document.title = e.data.title;
+      } else if (e.data.type === 'bc:route-sync' && e.data.url) {
+        var r = parseRoute(e.data.url);
+        if (!r || r.external || r.standalone) return;
+        if (e.data.title) fromEntry.title = e.data.title;
+        // If frame navigated internally to another page (e.g. programmatic window.location.href)
+        if (r.key !== fromEntry.key) {
+          var oldKey = fromEntry.key;
+          framePool.delete(oldKey);
+          fromEntry.key = r.key;
+          fromEntry.page = r.page;
+          fromEntry.cleanUrl = r.cleanUrl;
+          fromEntry.iframe.setAttribute('data-bc-key', r.key);
+          framePool.set(r.key, fromEntry);
+          if (activeKey === oldKey) {
+            activeKey = r.key;
+            syncActiveNav(r.page);
+            if (fromEntry.title) document.title = fromEntry.title;
+            history.pushState({ bcKey: r.key, bcUrl: r.cleanUrl }, '', r.cleanUrl);
+          }
+        } else {
+          fromEntry.cleanUrl = r.cleanUrl;
+          if (activeKey === fromEntry.key) {
+            if (fromEntry.title) document.title = fromEntry.title;
+            var curUrl = window.location.pathname + window.location.search + window.location.hash;
+            if (curUrl !== r.cleanUrl) {
+              history.replaceState({ bcKey: r.key, bcUrl: r.cleanUrl }, '', r.cleanUrl);
+            }
+          }
+        }
+      }
+    });
+
+    // Browser Back / Forward
+    window.addEventListener('popstate', function () {
+      navigate(window.location.pathname + window.location.search + window.location.hash, { fromPopstate: true });
+    });
+
+    window.addEventListener('resize', updateViewportMetrics);
+    function initShell() {
+      updateViewportMetrics();
+      var header = document.getElementById('bc-header');
+      if (header && window.ResizeObserver) {
+        new ResizeObserver(updateViewportMetrics).observe(header);
+      }
+      navigate(window.location.pathname + window.location.search + window.location.hash, { replace: true });
+      setTimeout(function () {
+        updateViewportMetrics();
+        if (activeKey && framePool.get(activeKey)) syncActiveNav(framePool.get(activeKey).page);
+      }, 150);
+    }
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', initShell);
+    } else {
+      initShell();
+    }
+  })();
+  </script>
+  <script src="/profile-widget.js"></script>
+</body>
+</html>

@@ -586,7 +586,7 @@ body { font-family:'Inter',-apple-system,sans-serif; background:#ffffff; min-hei
       <li class="sidebar-item" onclick="window.location.href='support'"><i data-lucide="settings" style="width:16px;height:16px;flex-shrink:0"></i> Settings</li>
       <hr class="sidebar-divider">
       <li class="sidebar-item ai-nav-item" onclick="window.location.href='ai-assistant'"><i data-lucide="bot" style="width:16px;height:16px;flex-shrink:0"></i> AI Assistant</li>
-      <li class="sidebar-contact-item" onclick="window.location.href='contact'"><i data-lucide="phone" style="width:16px;height:16px;flex-shrink:0;stroke:#fff"></i> Contact Us</li>
+      <li class="sidebar-contact-item" onclick="window.location.href='contact'"><i data-lucide="phone" style="width:16px;height:16px;flex-shrink:0"></i> Contact Us</li>
     </ul>
   </aside>
 
@@ -767,10 +767,19 @@ function skelCards(n) {
 async function loadHousing() {
   document.getElementById('housing-grid').innerHTML = skelCards(6);
   try {
+    const urlQuery = (new URLSearchParams(window.location.search).get('q') || '').trim();
     const resp = await fetch('/api/housing');
     const data = await resp.json();
     allItems = (data && data.properties) ? data.properties : [];
-    renderHousing(allItems);
+    if (urlQuery) {
+      const searchInput = document.getElementById('search-input');
+      const advInput = document.getElementById('adv-search');
+      if (searchInput) searchInput.value = urlQuery;
+      if (advInput) advInput.value = urlQuery;
+      handleSearch(urlQuery);
+    } else {
+      renderHousing(allItems);
+    }
   } catch(e) {
     document.getElementById('housing-count').textContent = 'Error';
     document.getElementById('housing-grid').innerHTML = '<div class="empty-state" style="grid-column:1/-1"><div class="empty-icon"></div><h3>Failed to load</h3><p>Please try again later.</p></div>';

@@ -2,6 +2,13 @@
   if (window.__bconnectLayoutLoaded) return;
   window.__bconnectLayoutLoaded = true;
 
+  var IS_SHELL_EMBED = false;
+  try {
+    IS_SHELL_EMBED = /[?&]bc_view=1(&|$)/.test(window.location.search) ||
+      !!(window.frameElement && window.frameElement.classList && window.frameElement.classList.contains('bc-shell-frame'));
+  } catch (_) {}
+  window.__bcInAppShell = IS_SHELL_EMBED;
+
   /* ── Flash-of-old-header prevention ──────────────────────────────────
      Injected immediately (synchronously, before DOMContentLoaded) so the
      browser suppresses the original nav/header before first paint.       */
@@ -45,6 +52,7 @@
     '.sidebar .sidebar-item,.sidebar .nav-item,.sidebar .sb-prop-btn,.sidebar .sb-add-btn{display:flex!important;align-items:center!important;gap:.75rem!important;width:100%!important;min-height:40px!important;padding:.65rem .85rem!important;margin-bottom:.2rem!important;border:1px solid transparent!important;border-radius:10px!important;background:transparent!important;color:#475569!important;font-size:.87rem!important;font-weight:600!important;text-align:left!important;box-shadow:none!important;transform:none!important}\n' +
     '.sidebar .sidebar-item:hover,.sidebar .nav-item:hover,.sidebar .sb-prop-btn:hover,.sidebar .sb-add-btn:hover{background:#f1f5f9!important;border-color:#cbd5e1!important;color:#1e3a8a!important;transform:none!important}\n' +
     '.sidebar .sidebar-item.active,.sidebar .nav-item.active,.sidebar .sb-prop-btn.active{background:#e8eef8!important;border-color:#bfdbfe!important;color:#1e3a8a!important;box-shadow:0 4px 14px rgba(30,58,138,.12)!important}\n' +
+    '.sidebar .sidebar-item svg,.sidebar .sidebar-contact-item svg,.sidebar .nav-item svg,.sidebar .nav-link svg,.sidebar .sb-nav-btn svg{width:16px!important;height:16px!important;color:currentColor!important;stroke:currentColor!important;stroke-width:2!important;opacity:.9!important;flex-shrink:0!important}\n' +
     '@media(min-width:901px){.sidebar{position:fixed!important;left:0!important;top:80px!important;bottom:0!important;height:calc(100vh - 80px)!important;min-height:0!important;overflow-y:auto!important;overflow-x:hidden!important;z-index:8000!important;scrollbar-width:thin;scrollbar-color:#cbd5e1 #fff}.page-layout{display:block!important}.page-layout>.main,.sidebar~main.main{width:calc(100% - 240px)!important;max-width:1300px!important;margin-left:240px!important;margin-right:0!important}#sWelcome,#sSignup,#sLogin,#sDash{margin-left:240px!important;min-height:calc(100vh - 80px)!important;overflow-y:visible!important}}\n' +
     '@media(max-width:900px){.page-layout>.sidebar{display:none!important}}\n' +
     '#bc-header{display:block!important;width:100%!important;max-width:none!important;margin:0!important;flex:0 0 auto!important;align-self:stretch!important;grid-column:1/-1!important;position:sticky;top:0;z-index:9000;background:#ffffff;border-bottom:1px solid rgba(15,41,114,.08);box-shadow:0 8px 24px rgba(15,41,114,.06)}\n' +
@@ -89,6 +97,7 @@
     '#bc-footer .bc-bottom{max-width:1200px;margin:24px auto 0;padding-top:18px;border-top:1px solid rgba(255,255,255,.08);display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;color:#94a3b8;font-size:.85rem}\n';
 
   function currentPage() {
+    if (window.__bcIsAppShell && window.__bcActivePage) return window.__bcActivePage;
     // Normalize trailing slashes so /admin and /admin/ use the same shell.
     // Without this, the shared site header is mounted on the custom admin page.
     var pathname = (window.location.pathname || '').replace(/\/+$/, '');
@@ -1326,7 +1335,122 @@
     _observer.observe(document.body, { attributes: true, subtree: true, attributeFilter: ['class'] });
   }
 
+  function cleanEmbeddedUrl(rawUrl) {
+    try {
+      var u = new URL(rawUrl || window.location.href, window.location.origin);
+      u.searchParams.delete('bc_view');
+      u.searchParams.delete('bc_raw');
+      var qs = u.searchParams.toString();
+      return u.pathname + (qs ? '?' + qs : '') + (u.hash || '');
+    } catch (_) {
+      return rawUrl || '/';
+    }
+  }
+
+  function postToShell(msg) {
+    try {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage(msg, window.location.origin);
+      }
+    } catch (_) {}
+  }
+
+  function mountEmbedded() {
+    var page = currentPage().replace(/\.html$/, '');
+    if (!page || page === '/' || page === 'home') page = 'website';
+    document.documentElement.classList.add('bc-embedded');
+    document.body.classList.add('bc-embedded');
+    removeExisting();
+    var serverHeader = document.getElementById('bc-header');
+    if (serverHeader && serverHeader.parentNode) serverHeader.parentNode.removeChild(serverHeader);
+    var preHide = document.getElementById('bc-pre-hide');
+    if (preHide && preHide.parentNode) preHide.parentNode.removeChild(preHide);
+
+    var embStyle = document.createElement('style');
+    embStyle.id = 'bc-embedded-style';
+    var hideDupSidebar = ['website', 'home', 'housing', 'products', 'services'].indexOf(page) !== -1;
+    embStyle.textContent =
+      '#bc-header,#bc-bottom-nav,#bc-more-overlay,#bc-more-drawer,#bc-notif-panel{display:none!important}' +
+      'html.bc-embedded,body.bc-embedded{padding:0!important;margin:0!important;width:100%!important;max-width:none!important;background:#f8fafc}' +
+      '.page-layout>.main,.sidebar~main.main,.main-content{margin-left:0!important;width:100%!important;max-width:none!important}' +
+      (hideDupSidebar ? 'aside.sidebar{display:none!important}' : '') +
+      '@media(min-width:901px){' +
+      'aside.sidebar{top:0!important;left:0!important;height:100vh!important}' +
+      (hideDupSidebar ? '' : 'body:not(.bc-tabbed) aside.sidebar~main.main,body:not(.bc-tabbed) .page-layout>.main{margin-left:240px!important;width:calc(100% - 240px)!important;max-width:none!important}') +
+      'body.bc-tabbed .page-layout>.main,body.bc-tabbed aside.sidebar~main.main,body.bc-tabbed .main{margin-left:0!important;width:100%!important;max-width:none!important}' +
+      '#sWelcome,#sSignup,#sLogin,#sDash{margin-left:0!important;min-height:100vh!important}' +
+      '}' +
+      '@media(max-width:900px){.page-layout>.sidebar{display:none!important}}';
+    document.head.appendChild(embStyle);
+
+    // Bridge programmatic navigation for helpers like website.html's navigateTo()
+    window.__bcNavigate = function (url) {
+      if (!url) return;
+      try {
+        var u = new URL(String(url), window.location.href);
+        if (u.origin !== window.location.origin) {
+          window.top.location.href = u.href;
+          return;
+        }
+        postToShell({ type: 'bc:nav', url: cleanEmbeddedUrl(u.href) });
+      } catch (_) {
+        window.location.href = url;
+      }
+    };
+
+    // Intercept same-origin <a> and inline location.href clicks cleanly
+    var EXCLUDED = /^\/?(api|logout|sw\.js|manifest\.webmanifest|favicon|.*\.(png|jpe?g|gif|webp|avif|svg|ico|pdf|zip|json|css|js))(\/|\?|$)/i;
+    document.addEventListener('click', function (e) {
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+      var t = e.target;
+      if (!t || !t.closest) return;
+      var a = t.closest('a[href]');
+      if (a && !a.hasAttribute('download') && (!a.target || a.target === '_self')) {
+        var raw = (a.getAttribute('href') || '').trim();
+        if (raw && raw.charAt(0) !== '#' && !/^(mailto:|tel:|javascript:|data:)/i.test(raw)) {
+          try {
+            var u = new URL(raw, window.location.href);
+            if (u.origin === window.location.origin && !EXCLUDED.test(u.pathname)) {
+              if (u.pathname === window.location.pathname && u.search === window.location.search && u.hash) return;
+              e.preventDefault();
+              e.stopPropagation();
+              postToShell({ type: 'bc:nav', url: cleanEmbeddedUrl(u.href) });
+              return;
+            }
+          } catch (_) {}
+        }
+      }
+      var oc = t.closest('[onclick*="location.href"]');
+      if (oc) {
+        var m = (oc.getAttribute('onclick') || '').match(/location\.href\s*=\s*['"]([^'"]+)['"]/);
+        if (m && m[1]) {
+          try {
+            var ou = new URL(m[1], window.location.href);
+            if (ou.origin === window.location.origin && !EXCLUDED.test(ou.pathname)) {
+              e.preventDefault();
+              e.stopPropagation();
+              postToShell({ type: 'bc:nav', url: cleanEmbeddedUrl(ou.href) });
+            }
+          } catch (_) {}
+        }
+      }
+    }, true);
+
+    function syncRoute() {
+      postToShell({ type: 'bc:route-sync', url: cleanEmbeddedUrl(window.location.href), title: document.title });
+    }
+    syncRoute();
+    window.addEventListener('load', syncRoute);
+    window.addEventListener('hashchange', syncRoute);
+    window.addEventListener('popstate', syncRoute);
+    initModalSwipes();
+  }
+
   function mount() {
+    if (IS_SHELL_EMBED) {
+      mountEmbedded();
+      return;
+    }
     var page = currentPage();
     var usesCustomShell = page === 'admin' || page === 'admin.html' ||
       ((page === 'seller-dashboard' || page === 'seller-dashboard.html') && !window.matchMedia('(min-width:901px)').matches);
@@ -1355,7 +1479,9 @@
     if (serverHeader && serverHeader.getAttribute('data-bc-server-header') !== null && serverHeader.parentNode === document.body) {
       document.body.removeChild(serverHeader);
     }
-    wrapBodyContent();
+    if (!window.__bcIsAppShell) {
+      wrapBodyContent();
+    }
     var header = serverHeader || document.getElementById('bc-header');
     if (header && header.getAttribute('data-bc-server-header') === null) header = null;
     if (header) {
@@ -1372,7 +1498,7 @@
     } else {
       header = buildHeader();
     }
-    var wrap = document.getElementById('bc-page-content');
+    var wrap = document.getElementById('bc-page-content') || document.body.firstChild;
     if (!header.parentNode) document.body.insertBefore(header, wrap);
     // Remove the flash-prevention style now that the new header is in place
     var preHide = document.getElementById('bc-pre-hide');
@@ -1396,7 +1522,7 @@
     mount();
   }
   window.addEventListener('pageshow', function (event) {
-    if (event.persisted) window.location.reload();
+    if (event.persisted && !IS_SHELL_EMBED && !window.__bcIsAppShell) window.location.reload();
   });
 })();
 
@@ -1494,20 +1620,24 @@
   function start() {
     var mq = window.matchMedia('(min-width:901px)');
     var side = document.querySelector('.sidebar');
-    if (!side || !document.querySelector('#bc-header nav.bc-nav')) return;
+    if (!side || (!window.__bcInAppShell && !document.querySelector('#bc-header nav.bc-nav'))) return;
     var parts = [].slice.call(side.children).filter(function (c) { return !c.matches('.logo, .sb-brand'); });
     var tabs = document.createElement('div');
     tabs.id = 'bc-page-tabs';
     var t = '#bc-page-tabs';
     var css = document.createElement('style');
+    var tabsTop = window.__bcInAppShell ? '0px' : '60px';
+    var tabsLeft = window.__bcInAppShell ? '0px' : '240px';
+    var bodyPadTop = window.__bcInAppShell ? '52px' : '112px';
+    var layoutH = window.__bcInAppShell ? 'calc(100vh - 52px)' : 'calc(100vh - 174px)';
     css.textContent = t + '{display:none}@media(min-width:901px){' +
       'body.bc-tabbed .sidebar{display:none!important}' +
       'body.bc-tabbed .sidebar~*{margin-left:0!important}' +
       'body.bc-tabbed #sWelcome,body.bc-tabbed #sSignup,body.bc-tabbed #sLogin,body.bc-tabbed #sDash{margin-left:0!important}' +
-      'html body.bc-side.bc-tabbed{padding-top:112px!important}' +
-      'html body.bc-side.bc-tabbed .layout{height:calc(100vh - 174px)!important}' +
+      'html body.bc-tabbed{padding-top:' + bodyPadTop + '!important}' +
+      'html body.bc-tabbed .layout{height:' + layoutH + '!important}' +
       'body.auth-mode #bc-page-tabs{display:none!important}' +
-      t + '{display:flex;align-items:center;gap:6px;position:fixed;top:60px;left:240px;right:0;height:52px;padding:0 20px;overflow-x:auto;background:#fff;border-bottom:1px solid #e2e8f0;z-index:150;box-sizing:border-box}' +
+      t + '{display:flex;align-items:center;gap:6px;position:fixed;top:' + tabsTop + ';left:' + tabsLeft + ';right:0;height:52px;padding:0 20px;overflow-x:auto;background:#fff;border-bottom:1px solid #e2e8f0;z-index:150;box-sizing:border-box}' +
       t + ' div:not(.sb-prop-dot){display:contents}' +
       t + ' .sb-section,' + t + ' .nav-label,' + t + ' .nav-section,' + t + ' .s-user,' + t + ' .s-av,' + t + ' .sb-avatar,' + t + ' .sb-user-name,' + t + ' .sb-user-sub,' + t + ' .user-info,' + t + ' .s-avatar,' + t + ' .sidebar-footer>svg,' + t + ' .sidebar-title,' + t + ' .sdiv,' + t + ' [hidden]{display:none!important}' +
       t + ' .sb-out:empty::after{content:"Sign out"}' +
@@ -1550,4 +1680,147 @@
     'html body.bc-side .sidebar{top:60px!important;height:calc(100vh - 60px)!important}' +
     '}';
   document.head.appendChild(s);
+})();
+
+/* Smooth navigation: View Transitions + hover/touch prefetch + instant progress bar */
+(function () {
+  if (window.__bcSmoothNavInit || window.__bcInAppShell) return;
+  window.__bcSmoothNavInit = true;
+
+  // Ensure View Transitions & progress bar CSS exist on every page (incl. custom shells)
+  var vtStyle = document.createElement('style');
+  vtStyle.id = 'bc-smooth-nav-style';
+  vtStyle.textContent =
+    '@media(prefers-reduced-motion:no-preference){' +
+    '@view-transition{navigation:auto}' +
+    '#bc-header{view-transition-name:bc-header}' +
+    'aside.sidebar{view-transition-name:bc-sidebar}' +
+    '#bc-bottom-nav{view-transition-name:bc-bottom-nav}' +
+    '::view-transition-old(root),::view-transition-new(root){animation-duration:140ms;animation-timing-function:cubic-bezier(.4,0,.2,1)}' +
+    '::view-transition-old(bc-header),::view-transition-new(bc-header),' +
+    '::view-transition-old(bc-sidebar),::view-transition-new(bc-sidebar),' +
+    '::view-transition-old(bc-bottom-nav),::view-transition-new(bc-bottom-nav){animation:none;mix-blend-mode:normal}' +
+    '}' +
+    '#bc-nav-progress{position:fixed;top:0;left:0;height:2.5px;width:0;z-index:20000;pointer-events:none;' +
+    'background:linear-gradient(90deg,#1e3a8a,#3b82f6,#60a5fa);opacity:0;' +
+    'transition:width .35s cubic-bezier(.22,1,.36,1),opacity .18s ease}';
+  (document.head || document.documentElement).appendChild(vtStyle);
+
+  var prefetched = Object.create(null);
+  var EXCLUDED_RE = /^\/?(api|logout|sw\.js|manifest\.webmanifest|favicon|.*\.(png|jpe?g|gif|webp|avif|svg|ico|pdf|zip|json|css|js))(\/|\?|$)/i;
+
+  function resolveInternalUrl(raw) {
+    if (!raw) return null;
+    raw = String(raw).trim();
+    if (!raw || raw.charAt(0) === '#' || /^(mailto:|tel:|javascript:|data:)/i.test(raw)) return null;
+    try {
+      var u = new URL(raw, window.location.href);
+      if (u.origin !== window.location.origin) return null;
+      if (EXCLUDED_RE.test(u.pathname)) return null;
+      // Skip same-page hash changes
+      if (u.pathname === window.location.pathname && u.search === window.location.search) return null;
+      return u.href;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function extractTarget(el) {
+    if (!el || !el.closest) return null;
+    var a = el.closest('a[href]');
+    if (a && !a.hasAttribute('download') && (!a.target || a.target === '_self')) {
+      return resolveInternalUrl(a.getAttribute('href'));
+    }
+    var oc = el.closest('[onclick*="location.href"]');
+    if (oc) {
+      var m = (oc.getAttribute('onclick') || '').match(/location\.href\s*=\s*['"]([^'"]+)['"]/);
+      if (m) return resolveInternalUrl(m[1]);
+    }
+    return null;
+  }
+
+  function prefetchUrl(href) {
+    if (!href || prefetched[href]) return;
+    // Skip prefetch on very slow connections / Save-Data mode
+    var conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+    if (conn && (conn.saveData || /2g/.test(conn.effectiveType || ''))) return;
+    prefetched[href] = true;
+    var link = document.createElement('link');
+    link.rel = 'prefetch';
+    link.as = 'document';
+    link.href = href;
+    (document.head || document.documentElement).appendChild(link);
+  }
+
+  // Chromium Speculation Rules (prefetch only — safe, zero script side effects)
+  try {
+    if (HTMLScriptElement && HTMLScriptElement.supports && HTMLScriptElement.supports('speculationrules')) {
+      var sr = document.createElement('script');
+      sr.type = 'speculationrules';
+      sr.textContent = JSON.stringify({
+        prefetch: [{
+          source: 'document',
+          eagerness: 'moderate',
+          where: {
+            and: [
+              { href_matches: '/*' },
+              { not: { href_matches: '/api/*' } },
+              { not: { href_matches: '/logout*' } },
+              { not: { selector_matches: '[download], [target="_blank"], [data-no-prefetch]' } }
+            ]
+          }
+        }]
+      });
+      (document.head || document.documentElement).appendChild(sr);
+    }
+  } catch (_) {}
+
+  // Top progress bar for instant tap/click feedback
+  var bar = null;
+  var barTimer = null;
+  function showProgress() {
+    if (!document.body) return;
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.id = 'bc-nav-progress';
+      bar.setAttribute('aria-hidden', 'true');
+      document.body.appendChild(bar);
+    }
+    clearTimeout(barTimer);
+    bar.style.transition = 'none';
+    bar.style.width = '0%';
+    bar.style.opacity = '1';
+    void bar.offsetWidth;
+    bar.style.transition = 'width .45s cubic-bezier(.22,1,.36,1),opacity .18s ease';
+    bar.style.width = '72%';
+    barTimer = setTimeout(function () { if (bar) bar.style.width = '88%'; }, 500);
+  }
+  function hideProgress() {
+    clearTimeout(barTimer);
+    if (!bar) return;
+    bar.style.width = '100%';
+    bar.style.opacity = '0';
+  }
+
+  document.addEventListener('pointerover', function (e) {
+    var href = extractTarget(e.target);
+    if (href) prefetchUrl(href);
+  }, { passive: true, capture: true });
+
+  document.addEventListener('touchstart', function (e) {
+    var href = extractTarget(e.target);
+    if (href) prefetchUrl(href);
+  }, { passive: true, capture: true });
+
+  document.addEventListener('click', function (e) {
+    if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+    var href = extractTarget(e.target);
+    if (href) {
+      prefetchUrl(href);
+      showProgress();
+    }
+  }, true);
+
+  window.addEventListener('pageshow', hideProgress);
+  window.addEventListener('load', hideProgress);
 })();

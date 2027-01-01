@@ -10,9 +10,30 @@
 :root {
   --bc-card-radius: 5px;
   --bc-card-gap: 4px;
+  --bc-action-gap: 4px;
 }
 
-*, *::before, *::after { border-radius: var(--bc-card-radius) !important; }
+@media (min-width: 768px) {
+  :root {
+    --bc-card-gap: 14px;
+    --bc-action-gap: 8px;
+  }
+}
+
+@media (min-width: 1024px) {
+  :root {
+    --bc-card-gap: 16px;
+  }
+}
+
+:where(.card, .feat-card, .ts-item-card, .ts-slot, .action-card, .user-card,
+       .listing-card, .product-card, .service-card, .housing-card, .event-card,
+       .p-card, .s-card, .h-card, .e-card, .kpi-card, .stat-card, .summary-card,
+       .modal-item-card, .modal-content, .ld-modal, .bc-pw-drop, .faq-item,
+       .mc-card, .mc-skel, .mc-track-wrap, .hero-search-bar,
+       input:not([type="radio"]):not([type="checkbox"]), textarea, select) {
+  border-radius: var(--bc-card-radius) !important;
+}
 :where(.cards, .card-grid, .cards-grid, .products-grid, .services-grid,
        .housing-grid, .events-grid, .featured-row, .quick-actions,
        .user-actions, .listings, .ts-items-row, .overview-grid,
@@ -29,19 +50,16 @@
        .nearby-skel-row, .modal-inner, .smart-filters, .filter-bar,
        .page-tabs, .main-hero-stats, .contact-grid, .quick-strip,
        .pay-list, .summary-strip, .ticket-meta-grid, .events-grid,
-       .sm-grid, .form-grid, .actions-grid, .card-actions,
-       .listing-feed-actions, .listing-top-row, .feat-card-top-row,
-       .s-card-top-row, .h-card-features, .e-card-meta, .e-card-row) {
+       .sm-grid, .form-grid, .actions-grid) {
   gap: var(--bc-card-gap) !important;
 }
 
-/* Card action rows are separate from their parent grid on desktop.  Keep the
-   phone spacing here too so Save/Buy and similar controls never spread apart. */
+/* Keep card action and metadata rows snug on phone and balanced on desktop. */
 :where(.listing-feed-actions, .card-actions, .listing-top-row,
         .feat-card-top-row, .s-card-top-row, .h-card-features,
         .e-card-meta, .e-card-row) {
-  column-gap: var(--bc-card-gap) !important;
-  row-gap: var(--bc-card-gap) !important;
+  column-gap: var(--bc-action-gap) !important;
+  row-gap: var(--bc-action-gap) !important;
 }
 
 body, input, button, select, textarea {
@@ -64,3 +82,26 @@ body, input, button, select, textarea {
 
 /* --- Remove any stray Google-font text rendering quirks ----- */
 body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
+
+/* --- Smooth cross-page transitions (keeps shell chrome steady) --- */
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition { navigation: auto; }
+  #bc-header { view-transition-name: bc-header; }
+  aside.sidebar { view-transition-name: bc-sidebar; }
+  #bc-bottom-nav { view-transition-name: bc-bottom-nav; }
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation-duration: 140ms;
+    animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  ::view-transition-old(bc-header),
+  ::view-transition-new(bc-header),
+  ::view-transition-old(bc-sidebar),
+  ::view-transition-new(bc-sidebar),
+  ::view-transition-old(bc-bottom-nav),
+  ::view-transition-new(bc-bottom-nav) {
+    animation: none;
+    mix-blend-mode: normal;
+  }
+}
+

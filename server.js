@@ -269,15 +269,39 @@ const pwaHeadMarkup = [
   '<meta name="apple-mobile-web-app-title" content="BConnect">',
   '<link rel="apple-touch-icon" href="/icons/icon-192.png">'
 ].join('\n');
+const SHELL_ELIGIBLE_PAGES = new Set([
+  'website', 'home', 'products', 'product', 'services', 'service',
+  'housing', 'events', 'ticket', 'orders', 'payrent', 'cart',
+  'ai-assistant', 'support', 'contact', 'settings',
+  'about', 'features', 'solutions',
+  'landlord-dashboard', 'tenant-dashboard', 'tenant-portal',
+  'seller-dashboard', 'organizer-dashboard'
+]);
+const appShellCached = fs.readFileSync(path.join(__dirname, 'app-shell.html'), 'utf8');
+function getAppShellMarkup() {
+  if (NODE_ENV !== 'production') {
+    try { return fs.readFileSync(path.join(__dirname, 'app-shell.html'), 'utf8'); } catch (_) {}
+  }
+  return appShellCached;
+}
 function sendHtmlPage(req, res, next) {
   const rawPath = req.path === '/' || req.path === '/home' ? 'website' : req.path.slice(1);
+  const pageName = rawPath.replace(/\.html$/i, '');
   const requested = rawPath.endsWith('.html') ? rawPath : `${rawPath}.html`;
   if (req.method !== 'GET' || !/^[A-Za-z0-9_-]+\.html$/.test(requested) || requested.includes('..')) return next();
   const filename = path.join(__dirname, requested);
   if (!fs.existsSync(filename)) return next();
+
+  const isEmbed = req.query && req.query.bc_view === '1';
+  const wantsRaw = req.query && req.query.bc_raw === '1';
+  const wantsHtml = String(req.headers.accept || '').includes('text/html');
+  if (!isEmbed && !wantsRaw && wantsHtml && SHELL_ELIGIBLE_PAGES.has(pageName)) {
+    return res.type('html').send(getAppShellMarkup());
+  }
+
   const html = fs.readFileSync(filename, 'utf8');
   const withPwa = html.replace(/<\/head>/i, `${pwaHeadMarkup}\n</head>`);
-  const withHeader = CUSTOM_SHELL_PAGES.has(rawPath)
+  const withHeader = (isEmbed || CUSTOM_SHELL_PAGES.has(rawPath))
     ? withPwa
     : withPwa.replace(/<body(\s[^>]*)?>/i, match => `${match}\n${sharedHeaderMarkup}`);
   res.type('html').send(withHeader);
