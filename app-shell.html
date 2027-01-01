@@ -117,8 +117,12 @@
     var pendingRevealTimer = null;
     var idleWarmStarted = false;
 
+    var loaderResetTimer = null;
+    var loaderFailSafeTimer = null;
     function startLoader() {
       clearTimeout(loaderTimer);
+      clearTimeout(loaderResetTimer);
+      clearTimeout(loaderFailSafeTimer);
       loader.style.transition = 'none';
       loader.style.width = '0%';
       loader.style.opacity = '1';
@@ -126,12 +130,21 @@
       loader.style.transition = 'width .45s cubic-bezier(.22,1,.36,1),opacity .18s ease';
       loader.style.width = '70%';
       loaderTimer = setTimeout(function () { loader.style.width = '88%'; }, 450);
+      loaderFailSafeTimer = setTimeout(finishLoader, 4000);
     }
 
     function finishLoader() {
       clearTimeout(loaderTimer);
+      clearTimeout(loaderFailSafeTimer);
       loader.style.width = '100%';
       loader.style.opacity = '0';
+      clearTimeout(loaderResetTimer);
+      loaderResetTimer = setTimeout(function () {
+        if (loader.style.opacity === '0') {
+          loader.style.transition = 'none';
+          loader.style.width = '0%';
+        }
+      }, 240);
     }
 
     function parseRoute(rawUrl) {
@@ -343,7 +356,7 @@
       try {
         var hasToken = !!(localStorage.getItem('token') || localStorage.getItem('authToken') || localStorage.getItem('auth_token') || localStorage.getItem('landlordToken') || localStorage.getItem('tenantToken'));
         if (hasToken) {
-          queue.push('/seller-dashboard', '/tenant-dashboard');
+          queue.push('/tenant-dashboard');
           var su = JSON.parse(localStorage.getItem('user') || '{}');
           if (localStorage.getItem('landlordToken') || ['landlord', 'admin'].indexOf(String(su.role || '').toLowerCase()) !== -1) {
             queue.push('/landlord-dashboard');

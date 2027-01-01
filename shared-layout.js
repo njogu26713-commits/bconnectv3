@@ -1798,8 +1798,10 @@
   // Top progress bar for instant tap/click feedback
   var bar = null;
   var barTimer = null;
+  var barResetTimer = null;
+  var barFailSafeTimer = null;
   function showProgress() {
-    if (!document.body) return;
+    if (!document.body || window.__bcIsAppShell || IS_SHELL_EMBED) return;
     if (!bar) {
       bar = document.createElement('div');
       bar.id = 'bc-nav-progress';
@@ -1807,6 +1809,8 @@
       document.body.appendChild(bar);
     }
     clearTimeout(barTimer);
+    clearTimeout(barResetTimer);
+    clearTimeout(barFailSafeTimer);
     bar.style.transition = 'none';
     bar.style.width = '0%';
     bar.style.opacity = '1';
@@ -1814,12 +1818,21 @@
     bar.style.transition = 'width .45s cubic-bezier(.22,1,.36,1),opacity .18s ease';
     bar.style.width = '72%';
     barTimer = setTimeout(function () { if (bar) bar.style.width = '88%'; }, 500);
+    barFailSafeTimer = setTimeout(hideProgress, 4000);
   }
   function hideProgress() {
     clearTimeout(barTimer);
+    clearTimeout(barFailSafeTimer);
     if (!bar) return;
     bar.style.width = '100%';
     bar.style.opacity = '0';
+    clearTimeout(barResetTimer);
+    barResetTimer = setTimeout(function () {
+      if (bar && bar.style.opacity === '0') {
+        bar.style.transition = 'none';
+        bar.style.width = '0%';
+      }
+    }, 240);
   }
 
   document.addEventListener('pointerover', function (e) {
@@ -1839,8 +1852,12 @@
       prefetchUrl(href);
       showProgress();
     }
-  }, true);
+  }, false);
 
   window.addEventListener('pageshow', hideProgress);
   window.addEventListener('load', hideProgress);
+  window.addEventListener('popstate', hideProgress);
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible') hideProgress();
+  });
 })();

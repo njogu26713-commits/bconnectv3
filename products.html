@@ -2135,7 +2135,7 @@ function buildCard(p, idx) {
   const title    = p.title || p.name || 'Product';
   const price    = p.price || p.rate || 0;
   const location = p.location || p.city || 'Nairobi, Kenya';
-  const verified = p.verified !== false;
+  const isVerified = Boolean(p.seller_verified_business);
   const rating   = p.rating ? parseFloat(p.rating).toFixed(1) : (4 + Math.random()).toFixed(1);
   const reviews  = p.reviews || Math.floor(Math.random() * 80 + 5);
 
@@ -2150,7 +2150,7 @@ function buildCard(p, idx) {
     </div>
     <img src="/bconnect-badge-nobg.png" class="p-card-brand-badge" alt="BConnect" onerror="this.onerror=null;this.style.display='none'">
     <div class="p-card-body">
-      ${verified ? '<div class="verified-badge"><i data-lucide="badge-check" style="width:10px;height:10px;vertical-align:-1px;margin-right:2px"></i> Verified Seller</div>' : ''}
+      ${isVerified ? '<span class="bc-verified-biz-badge" style="margin-bottom:4px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l3 2.2 3.7.3 1.1 3.5L22 11l-2.2 3-1.1 3.5-3.7.3L12 22l-3-2.2-3.7-.3-1.1-3.5L2 11l2.2-3 1.1-3.5 3.7-.3L12 2z"/><path d="M9 12l2 2 4-4"/></svg>Verified</span>' : ''}
       <div class="p-card-top-row">
         <div class="p-card-title">${title}</div>
       </div>
@@ -2682,7 +2682,7 @@ function openProductModal(p) {
     if (p.seller_verified_business) {
       const bizBadge = document.createElement('span');
       bizBadge.className = 'bc-verified-biz-badge';
-      bizBadge.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l3 2.2 3.7.3 1.1 3.5L22 11l-2.2 3-1.1 3.5-3.7.3L12 22l-3-2.2-3.7-.3-1.1-3.5L2 11l2.2-3 1.1-3.5 3.7-.3L12 2z"/><path d="M9 12l2 2 4-4"/></svg>Verified Business';
+      bizBadge.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l3 2.2 3.7.3 1.1 3.5L22 11l-2.2 3-1.1 3.5-3.7.3L12 22l-3-2.2-3.7-.3-1.1-3.5L2 11l2.2-3 1.1-3.5 3.7-.3L12 2z"/><path d="M9 12l2 2 4-4"/></svg>Verified';
       sellerNameEl.appendChild(bizBadge);
     }
   }

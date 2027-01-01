@@ -728,7 +728,7 @@ function buildCard(s, idx) {
   const img      = s.image_url || s.imageUrl || (s.images && s.images[0]) || s.image || FALLBACK_IMG;
   const title    = s.title || s.name || 'Service';
   const price    = s.price || s.rate || 0;
-  const verified = s.verified !== false;
+  const isVerified = Boolean(s.seller_verified_business);
   const meta     = parseSvcMeta(s.description);
   const priceType = meta?.priceType || '';
   const areas     = s.location || meta?.availability?.areas || 'Nairobi';
@@ -745,7 +745,7 @@ function buildCard(s, idx) {
     </div>
     <img src="/bconnect-badge-nobg.png" class="s-card-brand-badge" alt="BConnect" onerror="this.onerror=null;this.style.display='none'">
     <div class="s-card-body">
-      ${verified ? '<div class="verified-badge"><i data-lucide="badge-check" style="width:10px;height:10px;vertical-align:-1px;margin-right:2px"></i> Verified Provider</div>' : ''}
+      ${isVerified ? '<span class="bc-verified-biz-badge" style="margin-bottom:4px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l3 2.2 3.7.3 1.1 3.5L22 11l-2.2 3-1.1 3.5-3.7.3L12 22l-3-2.2-3.7-.3-1.1-3.5L2 11l2.2-3 1.1-3.5 3.7-.3L12 2z"/><path d="M9 12l2 2 4-4"/></svg>Verified</span>' : ''}
       <div class="s-card-top-row">
         <div class="s-card-title">${title}</div>
       </div>
