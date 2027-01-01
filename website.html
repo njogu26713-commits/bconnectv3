@@ -2311,7 +2311,7 @@
   </style>
 <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
 <link rel="stylesheet" href="/theme.css">
-  <script src="/shared-layout.js?v=29"></script>
+  <script src="/shared-layout.js?v=30"></script>
   <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate, max-age=0">
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
@@ -2508,6 +2508,18 @@
           <p>Book services</p>
         </div>
       </div>
+
+      <!-- FROM SHOPS YOU DISCOVERED (Personalised Referral Discovery) -->
+      <section id="discovered-shops-section" style="display:none;margin-bottom:1.25rem;" aria-label="From shops you discovered">
+        <div class="section-header" style="margin-bottom:.5rem;">
+          <h3 class="section-title" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span>From shops you discovered</span>
+            <span style="font-size:.66rem;font-weight:700;letter-spacing:.03em;text-transform:uppercase;color:#1e3a8a;background:#dbeafe;border:1px solid #bfdbfe;border-radius:999px;padding:2px 8px;">Personalised</span>
+          </h3>
+          <a class="see-all" id="discovered-shop-link" href="products">Visit Shop →</a>
+        </div>
+        <div id="discovered-shops-container"></div>
+      </section>
 
       <!-- LISTINGS -->
       <div class="section-header">
@@ -2934,6 +2946,78 @@
         container.innerHTML = '<p style="color:var(--gray-500);padding:1rem;grid-column:1/-1">Failed to load listings</p>';
       }
     }
+
+    async function loadDiscoveredShopSection() {
+      const section = document.getElementById('discovered-shops-section');
+      const container = document.getElementById('discovered-shops-container');
+      const shopLinkEl = document.getElementById('discovered-shop-link');
+      if (!section || !container) return;
+      try {
+        const headers = {};
+        const token = localStorage.getItem('token') || localStorage.getItem('authToken') || localStorage.getItem('auth_token') || sessionStorage.getItem('auth_token') || '';
+        if (token) headers['Authorization'] = 'Bearer ' + token;
+        const refData = typeof window.bConnectGetReferral === 'function' ? window.bConnectGetReferral() : null;
+        const qs = (!token && refData && refData.referralCode) ? ('?ref=' + encodeURIComponent(refData.referralCode)) : '';
+        const res = await fetch('/api/recommendations/home' + qs, { headers, credentials: 'same-origin' });
+        if (!res.ok) return;
+        const data = await res.json();
+        const seller = data && data.referredSeller;
+        const items = (data && Array.isArray(data.fromReferredSeller)) ? data.fromReferredSeller : [];
+        if (!seller || !items.length) return;
+
+        const escHtml = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+        const safeUrl = (u) => /^(\/api\/files\/[a-f0-9]{24}|https?:\/\/)/i.test(String(u || '').trim()) ? String(u).trim() : '';
+        const sellerName = seller.name || 'BConnect Shop';
+        const avatarLetter = sellerName.charAt(0).toUpperCase() || 'S';
+        const sellerAv = safeUrl(seller.avatar_url);
+        const avHtml = sellerAv
+          ? `<img src="${escHtml(sellerAv)}" alt="${escHtml(sellerName)}" onerror="this.parentNode.textContent='${escHtml(avatarLetter)}'">`
+          : escHtml(avatarLetter);
+        const verifiedHtml = seller.is_verified_business
+          ? `<span class="bc-verified-biz-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l3 2.2 3.7.3 1.1 3.5L22 11l-2.2 3-1.1 3.5-3.7.3L12 22l-3-2.2-3.7-.3-1.1-3.5L2 11l2.2-3 1.1-3.5 3.7-.3L12 2z"/><path d="M9 12l2 2 4-4"/></svg>Verified</span>`
+          : `<span class="ts-seller-badge">Referred shop</span>`;
+        const visitUrl = `products?seller=${encodeURIComponent(seller.id)}&seller_name=${encodeURIComponent(sellerName)}`;
+        if (shopLinkEl) shopLinkEl.href = visitUrl;
+
+        const cardsHtml = items.slice(0, 8).map((item) => {
+          const id = item._id || item.id || '';
+          const title = item.title || item.name || 'Product';
+          const price = Number(item.price || item.rate || 0);
+          const priceStr = price ? `KSh ${price.toLocaleString()}` : 'Contact for price';
+          const img = listingImg(item);
+          const href = id ? `product?id=${encodeURIComponent(id)}` : visitUrl;
+          return `
+            <a class="ts-item-card" href="${href}" style="text-decoration:none;color:inherit;display:flex;flex-direction:column;">
+              <div class="ts-item-card-img-wrap" style="position:relative;overflow:hidden;border-radius:inherit">
+                <img class="ts-item-card-img" src="${escHtml(img)}" alt="${escHtml(title)}" loading="lazy" onerror="this.src=''">
+              </div>
+              <div class="ts-item-card-body">
+                <div class="ts-item-card-title">${escHtml(title)}</div>
+                <div class="ts-item-card-price">${escHtml(priceStr)}</div>
+                <span style="display:inline-flex;align-items:center;gap:4px;margin-top:4px;font-size:.74rem;font-weight:700;color:#1e3a8a;">View product →</span>
+              </div>
+            </a>`;
+        }).join('');
+
+        container.innerHTML = `
+          <div class="ts-slot" style="border:1.5px solid #bfdbfe;background:linear-gradient(180deg,#f8fbff 0%,#ffffff 100%);">
+            <div class="ts-seller-row">
+              <div class="ts-seller-avatar">${avHtml}</div>
+              <div class="ts-seller-info">
+                <span class="ts-seller-name">${escHtml(sellerName)}</span>
+                <span class="ts-seller-sub">${data.personalized ? 'A shop you discovered through a referral' : 'Shop you recently opened via a referral link'}</span>
+              </div>
+              ${verifiedHtml}
+              <a href="${visitUrl}" class="ts-see-all-link">See All →</a>
+            </div>
+            <div class="ts-items-row">${cardsHtml}</div>
+          </div>`;
+        section.style.display = 'block';
+        container.querySelectorAll('.ts-item-card-img').forEach(img => attachBcLoader(img));
+      } catch (err) {
+        console.warn('Discovered shop section skipped:', err && err.message);
+      }
+    }
     
     // ===== MULTI-CARD HERO CAROUSEL =====
     (function() {
@@ -3302,6 +3386,7 @@
     document.addEventListener('DOMContentLoaded', function() {
       // Show skeleton cards instantly before data arrives
       document.getElementById('listings-container').innerHTML = skelCards(8);
+      loadDiscoveredShopSection();
       loadListings();
       loadFeaturedListings();
       setupModalListeners();
@@ -3678,9 +3763,12 @@
       btn.textContent = 'Creating account';
 
       try {
+        const refData = typeof window.bConnectGetReferral === 'function' ? window.bConnectGetReferral() : null;
+        const visitorId = typeof window.bConnectGetVisitorId === 'function' ? window.bConnectGetVisitorId() : '';
         const response = await fetch(`${API_BASE_URL}/api/auth/register`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
           body: JSON.stringify({
             fullName,
             email,
@@ -3688,7 +3776,9 @@
             phone:         phone || null,
             role:          'seller',
             business_name: businessName,
-            bio:           businessType
+            bio:           businessType,
+            ...(refData && refData.referralCode ? { referralCode: refData.referralCode } : {}),
+            ...(visitorId ? { visitorId } : {})
           })
         });
 
@@ -3697,6 +3787,7 @@
         if (!response.ok) {
           throw new Error(data.error || data.message || 'Registration failed');
         }
+        if (typeof window.bConnectClearReferral === 'function') window.bConnectClearReferral();
 
         // Auto-login: store token
         if (data.token) {

@@ -321,6 +321,57 @@ function sendHtmlPage(req, res, next) {
     : withPwa.replace(/<body(\s[^>]*)?>/i, match => `${match}\n${sharedHeaderMarkup}`);
   res.type('html').send(withHeader);
 }
+app.get('/shop/:slug', async (req, res) => {
+  try {
+    const rawSlug = String(req.params.slug || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+    const rawRef = String(req.query.ref || '').trim();
+    let seller = null;
+    let normalizedCode = '';
+    if (rawRef && db) {
+      seller = await resolveReferralSeller(rawRef);
+      if (seller) normalizedCode = seller.referral_code;
+    }
+    if (!seller && rawSlug && db) {
+      const candidate = await db.collection('profiles').findOne({
+        shop_slug: rawSlug,
+        status: { $nin: ['banned', 'disabled', 'suspended', 'hidden'] }
+      });
+      if (candidate) {
+        const ens = await ensureSellerReferralCode(candidate);
+        seller = { ...candidate, referral_code: ens.code, shop_slug: ens.slug };
+        if (rawRef && normalizeReferralCode(rawRef) === ens.code) {
+          normalizedCode = ens.code;
+        }
+      }
+    }
+    if (seller && normalizedCode) {
+      const visitorHash = computeVisitorKey(req, '');
+      await recordReferralVisit({
+        seller,
+        referralCode: normalizedCode,
+        source: 'shop_link',
+        landingPath: `/shop/${rawSlug || seller.shop_slug}`,
+        visitorHash
+      }).catch(() => {});
+      setReferralCookie(res, normalizedCode);
+    }
+    if (seller) {
+      const shopName = seller.business_name || seller.full_name || seller.name || 'Shop';
+      const params = new URLSearchParams();
+      params.set('seller', String(seller._id));
+      params.set('seller_name', shopName);
+      if (normalizedCode) {
+        params.set('ref', normalizedCode);
+        params.set('src', 'shop_link');
+      }
+      return res.redirect(302, `/products?${params.toString()}`);
+    }
+  } catch (err) {
+    console.warn('[referrals] /shop redirect error:', err && err.message);
+  }
+  return res.redirect(302, '/products');
+});
+
 app.use(sendHtmlPage);
 
 const PUBLIC_CLIENT_JS = new Set([
@@ -434,6 +485,7 @@ app.get('/favicon.ico', (req, res) => res.status(204).end());
 const DB_OPTIONAL_PATHS = new Set([
   '/health', '/status', '/ping', '/push/public-key',
   '/homepage', '/homepage/priority', '/homepage/secondary', '/home',
+  '/recommendations/home',
   '/featured-sellers', '/products', '/services',
   '/housing', '/housing/availability', '/events', '/categories'
 ]);
@@ -624,7 +676,15 @@ async function ensureDatabaseIndexes(database) {
     ['services', { active: 1, category: 1, created_at: -1 }, {}],
     ['events', { active: 1, category: 1, event_date: 1 }, {}],
     ['notifications', { user_id: 1, is_read: 1, created_at: -1 }, {}],
-    ['landlord_properties', { listOnMarketplace: 1, marketplaceStatus: 1 }, {}]
+    ['landlord_properties', { listOnMarketplace: 1, marketplaceStatus: 1 }, {}],
+    ['profiles', { referral_code: 1 }, { unique: true, sparse: true }],
+    ['profiles', { shop_slug: 1 }, { sparse: true }],
+    ['profiles', { 'acquisition.sellerId': 1 }, { sparse: true }],
+    ['referral_visits', { seller_id: 1, created_at: -1 }, {}],
+    ['referral_visits', { referral_code: 1, visitor_hash: 1, created_at: -1 }, {}],
+    ['product_views', { user_id: 1, viewed_at: -1 }, {}],
+    ['product_views', { seller_id: 1, user_id: 1, viewed_at: -1 }, {}],
+    ['product_views', { seller_id: 1, viewed_at: -1 }, {}]
   ];
   let created = 0;
   for (const [col, keys, options] of specs) {
@@ -948,6 +1008,198 @@ async function attachSellerBadges(items) {
       seller_avatar_url: sid ? (avatarMap.get(sid) || null) : null
     };
   });
+}
+
+// ── Seller Referral & Discovery Helpers ─────────────────────────────────────
+const REFERRAL_COOKIE_NAME = 'bc_ref';
+const REFERRAL_COOKIE_MAX_AGE_SEC = 30 * 24 * 60 * 60; // 30 days
+const REFERRAL_DEDUPE_MS = 30 * 60 * 1000; // 30 minutes
+
+function slugifyShopName(raw) {
+  const cleaned = String(raw || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '')
+    .slice(0, 32);
+  return cleaned || 'shop';
+}
+
+function normalizeReferralCode(raw) {
+  if (typeof raw !== 'string') return '';
+  const cleaned = raw.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+  if (!/^[A-Z0-9_-]{4,32}$/.test(cleaned)) return '';
+  return cleaned;
+}
+
+function readCookieValue(req, name) {
+  const header = req && req.headers ? req.headers.cookie : '';
+  if (!header) return '';
+  const parts = String(header).split(';');
+  for (const part of parts) {
+    const idx = part.indexOf('=');
+    if (idx === -1) continue;
+    const key = part.slice(0, idx).trim();
+    if (key === name) {
+      try { return decodeURIComponent(part.slice(idx + 1).trim()); } catch (_) { return part.slice(idx + 1).trim(); }
+    }
+  }
+  return '';
+}
+
+function setReferralCookie(res, code) {
+  const safeCode = normalizeReferralCode(code);
+  if (!safeCode || !res) return;
+  const secureFlag = NODE_ENV === 'production' ? '; Secure' : '';
+  res.setHeader(
+    'Set-Cookie',
+    `${REFERRAL_COOKIE_NAME}=${encodeURIComponent(safeCode)}; Max-Age=${REFERRAL_COOKIE_MAX_AGE_SEC}; Path=/; HttpOnly; SameSite=Lax${secureFlag}`
+  );
+}
+
+function clearReferralCookie(res) {
+  if (!res) return;
+  const secureFlag = NODE_ENV === 'production' ? '; Secure' : '';
+  res.setHeader(
+    'Set-Cookie',
+    `${REFERRAL_COOKIE_NAME}=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax${secureFlag}`
+  );
+}
+
+function computeVisitorKey(req, visitorToken) {
+  const cleanedToken = typeof visitorToken === 'string' ? visitorToken.trim().slice(0, 128) : '';
+  if (cleanedToken) {
+    return crypto.createHash('sha256').update(`v:${cleanedToken}`).digest('hex').slice(0, 32);
+  }
+  const ip = String(req?.headers?.['x-forwarded-for'] || req?.socket?.remoteAddress || '').split(',')[0].trim();
+  const ua = String(req?.headers?.['user-agent'] || '').slice(0, 160);
+  const day = new Date().toISOString().slice(0, 10);
+  return crypto.createHash('sha256').update(`${ip}|${ua}|${day}`).digest('hex').slice(0, 32);
+}
+
+function formatPublicSellerCard(profile, listingCount) {
+  const name = profile.business_name || profile.full_name || profile.name || 'BConnect Shop';
+  return {
+    id: String(profile._id),
+    name,
+    slug: profile.shop_slug || slugifyShopName(name),
+    avatar_url: sanitizePublicAvatarUrl(profile.avatar_url) || null,
+    is_verified_business: isVerifiedBusinessSeller(profile),
+    referralCode: profile.referral_code || null,
+    ...(typeof listingCount === 'number' ? { listingCount } : {})
+  };
+}
+
+function maskEmailForAnalytics(email) {
+  const str = String(email || '').trim();
+  const at = str.indexOf('@');
+  if (at <= 0) return 'Customer';
+  const local = str.slice(0, at);
+  const domain = str.slice(at + 1);
+  return `${local.slice(0, 2)}***@${domain}`;
+}
+
+async function ensureSellerReferralCode(profile) {
+  if (!profile || !profile._id) return { code: '', slug: 'shop' };
+  const baseName = profile.business_name || profile.full_name || profile.name || 'shop';
+  let slug = profile.shop_slug || slugifyShopName(baseName);
+  let code = normalizeReferralCode(profile.referral_code || '');
+  if (code && profile.shop_slug) return { code, slug };
+  if (!db) {
+    const idTail = String(profile._id).replace(/[^a-z0-9]/gi, '').slice(-6).toUpperCase() || '000001';
+    const prefix = slug.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6) || 'SHOP';
+    return { code: code || `${prefix}${idTail}`, slug };
+  }
+  const updates = {};
+  if (!profile.shop_slug) updates.shop_slug = slug;
+  if (!code) {
+    const prefix = slug.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6) || 'SHOP';
+    const idTail = String(profile._id).replace(/[^a-z0-9]/gi, '').slice(-4).toUpperCase();
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const rand = attempt === 0 ? idTail : crypto.randomBytes(2).toString('hex').toUpperCase();
+      const candidate = normalizeReferralCode(`${prefix}${rand}`);
+      const existing = await db.collection('profiles').findOne({ referral_code: candidate, _id: { $ne: profile._id } }, { projection: { _id: 1 } });
+      if (!existing) {
+        code = candidate;
+        break;
+      }
+    }
+    if (!code) code = `BC${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+    updates.referral_code = code;
+  }
+  if (Object.keys(updates).length > 0) {
+    updates.updated_at = new Date();
+    await db.collection('profiles').updateOne({ _id: profile._id }, { $set: updates }).catch(() => {});
+  }
+  return { code, slug };
+}
+
+async function resolveReferralSeller(rawCode) {
+  if (!db) return null;
+  const code = normalizeReferralCode(rawCode);
+  if (!code) return null;
+  try {
+    const profile = await db.collection('profiles').findOne({
+      referral_code: code,
+      status: { $nin: ['banned', 'disabled', 'suspended', 'hidden'] }
+    });
+    if (!profile) return null;
+    const role = String(profile.role || '').toLowerCase();
+    const isSellerRole = ['seller', 'vendor', 'admin'].includes(role) || Boolean(resolveAdminRole(profile));
+    if (!isSellerRole) {
+      const hasListing = await db.collection('properties').findOne(
+        { seller_id: String(profile._id), active: true },
+        { projection: { _id: 1 } }
+      );
+      if (!hasListing) return null;
+    }
+    return profile;
+  } catch (err) {
+    console.warn('[referrals] resolveReferralSeller error:', err && err.message);
+    return null;
+  }
+}
+
+async function recordReferralVisit({ seller, referralCode, source, landingPath, visitorHash }) {
+  if (!db || !seller || !referralCode) return { recorded: false };
+  const safeSource = String(source || 'direct_ref').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 40) || 'direct_ref';
+  const safePath = String(landingPath || '/').trim().slice(0, 200);
+  const since = new Date(Date.now() - REFERRAL_DEDUPE_MS);
+  const existing = await db.collection('referral_visits').findOne({
+    referral_code: referralCode,
+    visitor_hash: visitorHash,
+    created_at: { $gte: since }
+  }, { projection: { _id: 1 } });
+  if (existing) return { recorded: false, deduplicated: true, visitId: existing._id };
+  const doc = {
+    seller_id: String(seller._id),
+    referral_code: referralCode,
+    source: safeSource,
+    landing_path: safePath,
+    visitor_hash: visitorHash,
+    converted_user_id: null,
+    created_at: new Date()
+  };
+  const ins = await db.collection('referral_visits').insertOne(doc);
+  return { recorded: true, visitId: ins.insertedId };
+}
+
+function scorePersonalizedProduct(product, referredSellerId, categoryWeights, nowMs) {
+  let score = 0;
+  const sid = product && product.seller_id ? String(product.seller_id) : '';
+  if (referredSellerId && sid === referredSellerId) score += 100;
+  const cat = String(product?.category || '').trim().toLowerCase();
+  if (cat && categoryWeights.has(cat)) {
+    score += Math.min(35, categoryWeights.get(cat) * 10);
+  }
+  const views = Number(product?.views || 0);
+  if (views > 0) score += Math.min(25, Math.log10(views + 1) * 12);
+  if (product?.premium_featured) score += 20;
+  const createdMs = product?.created_at ? new Date(product.created_at).getTime() : 0;
+  if (createdMs && nowMs - createdMs < 14 * 24 * 60 * 60 * 1000) {
+    score += 15;
+  } else if (createdMs && nowMs - createdMs < 45 * 24 * 60 * 60 * 1000) {
+    score += 6;
+  }
+  return score;
 }
 
 const ADMIN_FINANCE_PATHS = [
@@ -3061,6 +3313,360 @@ app.post('/api/admin/featured-sellers', requireAuth, requireAdmin, async (req, r
   }
 });
 
+// ── Seller Referral & Personalised Discovery Endpoints ──────────────────────
+// GET /api/referrals/validate/:code — public; validates referral code against an existing seller
+app.get('/api/referrals/validate/:code', async (req, res) => {
+  try {
+    const code = normalizeReferralCode(req.params.code || '');
+    if (!code) return res.status(400).json({ valid: false, error: 'Invalid referral code format' });
+    if (!db) return res.status(503).json({ valid: false, error: 'Service temporarily unavailable' });
+    const seller = await resolveReferralSeller(code);
+    if (!seller) return res.status(404).json({ valid: false, error: 'Referral code not found' });
+    const listingCount = await db.collection('properties').countDocuments({
+      seller_id: String(seller._id),
+      active: true,
+      $and: [
+        { listing_type: { $nin: ['service', 'housing'] } },
+        { category: { $not: /^service/i } },
+        { category: { $not: /^housing/i } }
+      ]
+    }).catch(() => 0);
+    return res.json({
+      valid: true,
+      referralCode: seller.referral_code,
+      seller: formatPublicSellerCard(seller, listingCount)
+    });
+  } catch (err) {
+    console.error('Referral validate error:', err);
+    return res.status(500).json({ valid: false, error: 'Failed to validate referral code' });
+  }
+});
+
+// POST /api/referrals/track — public; validates code server-side, logs visit, sets HttpOnly cookie
+app.post('/api/referrals/track', async (req, res) => {
+  try {
+    const rawCode = (req.body && (req.body.referralCode || req.body.code || req.body.ref)) || '';
+    const code = normalizeReferralCode(String(rawCode));
+    if (!code) return res.status(400).json({ success: false, error: 'Valid referralCode is required' });
+    if (!db) return res.status(503).json({ success: false, error: 'Service temporarily unavailable' });
+    // Strictly resolve seller server-side; ignore any client-supplied sellerId
+    const seller = await resolveReferralSeller(code);
+    if (!seller) return res.status(404).json({ success: false, error: 'Referral code not found' });
+
+    const visitorHash = computeVisitorKey(req, req.body?.visitorId || '');
+    const source = req.body?.source || 'shop_link';
+    const landingPath = req.body?.landingPath || '/';
+    const visitResult = await recordReferralVisit({
+      seller,
+      referralCode: seller.referral_code,
+      source,
+      landingPath,
+      visitorHash
+    });
+    setReferralCookie(res, seller.referral_code);
+
+    return res.json({
+      success: true,
+      recorded: visitResult.recorded,
+      deduplicated: Boolean(visitResult.deduplicated),
+      referralCode: seller.referral_code,
+      referredAt: new Date().toISOString(),
+      seller: formatPublicSellerCard(seller)
+    });
+  } catch (err) {
+    console.error('Referral track error:', err);
+    return res.status(500).json({ success: false, error: 'Failed to track referral visit' });
+  }
+});
+
+// GET /api/recommendations/home — personalised discovery (referred seller prioritized, not exclusive)
+app.get('/api/recommendations/home', optionalAuth, async (req, res) => {
+  try {
+    if (!db) {
+      return res.json({
+        success: true,
+        personalized: false,
+        previewFromReferral: false,
+        referredSeller: null,
+        fromReferredSeller: [],
+        recommended: [],
+        otherProducts: []
+      });
+    }
+
+    let referredSellerDoc = null;
+    let referredAt = null;
+    let isPersonalizedAccount = false;
+    let previewFromReferral = false;
+
+    // 1. Authenticated user with server-saved acquisition attribution takes highest priority
+    const acq = req.user && req.user.acquisition;
+    if (acq && acq.source === 'seller_referral' && acq.sellerId) {
+      let sidObj = null;
+      try { sidObj = new ObjectId(acq.sellerId); } catch (_) {}
+      if (sidObj) {
+        referredSellerDoc = await db.collection('profiles').findOne({
+          _id: sidObj,
+          status: { $nin: ['banned', 'disabled', 'suspended', 'hidden'] }
+        });
+      }
+      if (!referredSellerDoc && acq.referralCode) {
+        referredSellerDoc = await resolveReferralSeller(acq.referralCode);
+      }
+      if (referredSellerDoc) {
+        referredAt = acq.referredAt || null;
+        isPersonalizedAccount = true;
+      }
+    }
+
+    // 2. For anonymous / non-attributed visitors who opened a referral link, show a live shop preview
+    if (!referredSellerDoc) {
+      const refCode = normalizeReferralCode(String(req.query.ref || readCookieValue(req, REFERRAL_COOKIE_NAME) || ''));
+      if (refCode) {
+        referredSellerDoc = await resolveReferralSeller(refCode);
+        if (referredSellerDoc) {
+          previewFromReferral = true;
+        }
+      }
+    }
+
+    const referredSellerId = referredSellerDoc ? String(referredSellerDoc._id) : '';
+
+    // 3. Build interest profile from recent authenticated product views
+    const categoryWeights = new Map();
+    if (req.user && req.user._id) {
+      const recentViews = await db.collection('product_views')
+        .find({ user_id: String(req.user._id) })
+        .sort({ viewed_at: -1 })
+        .limit(50)
+        .toArray()
+        .catch(() => []);
+      for (const v of recentViews) {
+        const cat = String(v.category || '').trim().toLowerCase();
+        if (cat) categoryWeights.set(cat, (categoryWeights.get(cat) || 0) + 1);
+      }
+    }
+
+    // 4. Fetch approved/active products from referred seller + broader marketplace
+    const [referredRaw, generalRaw] = await Promise.all([
+      referredSellerId
+        ? db.collection('properties')
+            .find({ ...HOMEPAGE_PRODUCT_FILTER, seller_id: referredSellerId })
+            .sort({ premium_featured: -1, created_at: -1 })
+            .limit(12)
+            .toArray()
+            .catch(() => [])
+        : Promise.resolve([]),
+      db.collection('properties')
+        .find(referredSellerId
+          ? { ...HOMEPAGE_PRODUCT_FILTER, seller_id: { $ne: referredSellerId } }
+          : HOMEPAGE_PRODUCT_FILTER)
+        .sort({ premium_featured: -1, created_at: -1 })
+        .limit(40)
+        .toArray()
+        .catch(() => [])
+    ]);
+
+    const nowMs = Date.now();
+    const rankedReferred = [...referredRaw].sort((a, b) =>
+      scorePersonalizedProduct(b, referredSellerId, categoryWeights, nowMs) -
+      scorePersonalizedProduct(a, referredSellerId, categoryWeights, nowMs)
+    );
+    const rankedOther = [...generalRaw].sort((a, b) =>
+      scorePersonalizedProduct(b, referredSellerId, categoryWeights, nowMs) -
+      scorePersonalizedProduct(a, referredSellerId, categoryWeights, nowMs)
+    );
+
+    const combinedPool = [...rankedReferred.slice(0, 8), ...rankedOther.slice(0, 16)];
+    const badgedAll = await attachSellerBadges(combinedPool);
+    const badgedReferred = badgedAll.slice(0, Math.min(8, rankedReferred.length));
+    const badgedOther = badgedAll.slice(Math.min(8, rankedReferred.length));
+
+    // Blend feed: prioritise referred seller without making homepage exclusive
+    const blended = [];
+    let ri = 0;
+    let oi = 0;
+    while ((ri < badgedReferred.length || oi < badgedOther.length) && blended.length < 20) {
+      if (ri < badgedReferred.length) blended.push({ ...badgedReferred[ri++], recommendation_reason: 'referred_seller' });
+      if (ri < badgedReferred.length && blended.length < 20) blended.push({ ...badgedReferred[ri++], recommendation_reason: 'referred_seller' });
+      if (oi < badgedOther.length && blended.length < 20) blended.push({ ...badgedOther[oi++], recommendation_reason: 'marketplace' });
+    }
+
+    const referredSellerCard = referredSellerDoc ? {
+      ...formatPublicSellerCard(referredSellerDoc),
+      referredAt
+    } : null;
+
+    return res.json({
+      success: true,
+      personalized: isPersonalizedAccount,
+      previewFromReferral,
+      referredSeller: referredSellerCard,
+      fromReferredSeller: badgedReferred,
+      recommended: blended,
+      otherProducts: badgedOther
+    });
+  } catch (err) {
+    console.error('Recommendations error:', err);
+    return res.json({
+      success: true,
+      personalized: false,
+      previewFromReferral: false,
+      referredSeller: null,
+      fromReferredSeller: [],
+      recommended: [],
+      otherProducts: []
+    });
+  }
+});
+
+// GET /api/seller/referrals/analytics — seller-only stats for their referral link & referred customers
+app.get('/api/seller/referrals/analytics', requireAuth, async (req, res) => {
+  try {
+    const sellerProfile = req.user;
+    const sellerId = String(sellerProfile._id);
+    const { code, slug } = await ensureSellerReferralCode(sellerProfile);
+    const baseUrl = (process.env.APP_URL || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
+    const referralLink = `${baseUrl}/shop/${encodeURIComponent(slug)}?ref=${encodeURIComponent(code)}`;
+
+    if (!db) {
+      return res.json({
+        success: true,
+        referralCode: code,
+        shopSlug: slug,
+        referralLink,
+        stats: {
+          visitors: 0,
+          uniqueVisitors: 0,
+          registrations: 0,
+          purchasingCustomers: 0,
+          referredOrders: 0,
+          referredRevenue: 0,
+          productsViewed: 0,
+          conversionRate: 0,
+          purchaseConversionRate: 0
+        },
+        topViewedProducts: [],
+        recentReferrals: []
+      });
+    }
+
+    const [totalVisits, uniqueVisitorHashes, referredProfiles] = await Promise.all([
+      db.collection('referral_visits').countDocuments({ seller_id: sellerId }),
+      db.collection('referral_visits').distinct('visitor_hash', { seller_id: sellerId }),
+      db.collection('profiles')
+        .find(
+          { 'acquisition.source': 'seller_referral', 'acquisition.sellerId': sellerId },
+          { projection: { _id: 1, full_name: 1, name: 1, email: 1, created_at: 1, acquisition: 1 } }
+        )
+        .sort({ created_at: -1 })
+        .limit(500)
+        .toArray()
+    ]);
+
+    const referredUserIds = referredProfiles.map(p => String(p._id));
+    const registrations = referredProfiles.length;
+
+    let completedOrders = [];
+    let productsViewed = 0;
+    let topViewedAgg = [];
+
+    if (referredUserIds.length > 0) {
+      [completedOrders, productsViewed, topViewedAgg] = await Promise.all([
+        db.collection('orders')
+          .find(
+            {
+              seller_id: sellerId,
+              buyer_id: { $in: referredUserIds },
+              $or: [{ status: 'completed' }, { payment_status: 'COMPLETE' }]
+            },
+            { projection: { buyer_id: 1, amount: 1, created_at: 1 } }
+          )
+          .toArray()
+          .catch(() => []),
+        db.collection('product_views')
+          .countDocuments({ seller_id: sellerId, user_id: { $in: referredUserIds } })
+          .catch(() => 0),
+        db.collection('product_views')
+          .aggregate([
+            { $match: { seller_id: sellerId, user_id: { $in: referredUserIds } } },
+            { $group: { _id: '$product_id', views: { $sum: 1 }, lastViewed: { $max: '$viewed_at' } } },
+            { $sort: { views: -1 } },
+            { $limit: 5 }
+          ])
+          .toArray()
+          .catch(() => [])
+      ]);
+    }
+
+    const buyerSet = new Set(completedOrders.map(o => String(o.buyer_id)));
+    const purchasingCustomers = buyerSet.size;
+    const referredOrders = completedOrders.length;
+    const referredRevenue = completedOrders.reduce((sum, o) => sum + (Number(o.amount) || 0), 0);
+    const uniqueVisitors = uniqueVisitorHashes.filter(Boolean).length;
+    const visitBase = uniqueVisitors || totalVisits;
+    const conversionRate = visitBase > 0 ? Math.min(100, Math.round((registrations / visitBase) * 1000) / 10) : 0;
+    const purchaseConversionRate = registrations > 0 ? Math.min(100, Math.round((purchasingCustomers / registrations) * 1000) / 10) : 0;
+
+    let topViewedProducts = [];
+    if (topViewedAgg.length > 0) {
+      const prodOids = topViewedAgg.map(x => { try { return new ObjectId(x._id); } catch (_) { return null; } }).filter(Boolean);
+      const prodDocs = prodOids.length
+        ? await db.collection('properties')
+            .find({ _id: { $in: prodOids } }, { projection: { _id: 1, title: 1, name: 1, price: 1, image_url: 1, imageUrl: 1, images: 1 } })
+            .toArray()
+            .catch(() => [])
+        : [];
+      const prodMap = new Map(prodDocs.map(d => [String(d._id), d]));
+      topViewedProducts = topViewedAgg.map(x => {
+        const doc = prodMap.get(String(x._id));
+        return {
+          productId: String(x._id),
+          title: doc ? (doc.title || doc.name || 'Product') : 'Product',
+          price: doc ? (Number(doc.price) || 0) : 0,
+          image: doc ? (doc.image_url || doc.imageUrl || (doc.images && doc.images[0]) || '') : '',
+          views: x.views || 0,
+          lastViewed: x.lastViewed || null
+        };
+      });
+    }
+
+    const recentReferrals = referredProfiles.slice(0, 12).map(p => {
+      const fullName = String(p.full_name || p.name || '').trim();
+      const firstName = fullName ? fullName.split(/\s+/)[0] : '';
+      return {
+        displayName: firstName || maskEmailForAnalytics(p.email),
+        emailHint: maskEmailForAnalytics(p.email),
+        joinedAt: (p.acquisition && p.acquisition.referredAt) || p.created_at || null,
+        hasPurchased: buyerSet.has(String(p._id))
+      };
+    });
+
+    return res.json({
+      success: true,
+      referralCode: code,
+      shopSlug: slug,
+      referralLink,
+      stats: {
+        visitors: totalVisits,
+        uniqueVisitors,
+        registrations,
+        purchasingCustomers,
+        referredOrders,
+        referredRevenue: Math.round(referredRevenue),
+        productsViewed,
+        conversionRate,
+        purchaseConversionRate
+      },
+      topViewedProducts,
+      recentReferrals
+    });
+  } catch (err) {
+    console.error('Seller referral analytics error:', err);
+    return res.status(500).json({ success: false, error: 'Failed to load referral analytics' });
+  }
+});
+
 app.get('/api/products', async (req, res) => {
   try {
     // Check if MongoDB is connected
@@ -3280,7 +3886,7 @@ app.post('/api/products', async (req, res) => {
 });
 
 // Update product (admin)
-app.get('/api/products/:id', async (req, res) => {
+app.get('/api/products/:id', optionalAuth, async (req, res) => {
   try {
     if (!db) return res.status(503).json({ error: 'Database not connected' });
     const { id } = req.params;
@@ -3288,6 +3894,27 @@ app.get('/api/products/:id', async (req, res) => {
     try { product = await db.collection('properties').findOne({ _id: new ObjectId(id) }); } catch(e) {}
     if (!product) return res.status(404).json({ error: 'Product not found' });
     const [badgedProduct] = await attachSellerBadges([product]);
+
+    // Log product view asynchronously for recommendation interests & seller referral analytics
+    const prodSellerId = product.seller_id ? String(product.seller_id) : null;
+    const viewerId = req.user ? String(req.user._id) : null;
+    const isReferredSeller = Boolean(
+      viewerId && prodSellerId &&
+      req.user.acquisition &&
+      req.user.acquisition.source === 'seller_referral' &&
+      String(req.user.acquisition.sellerId) === prodSellerId
+    );
+    if (viewerId && prodSellerId && viewerId !== prodSellerId) {
+      db.collection('product_views').insertOne({
+        product_id: String(product._id),
+        seller_id: prodSellerId,
+        category: product.category || null,
+        user_id: viewerId,
+        is_referred_seller: isReferredSeller,
+        viewed_at: new Date()
+      }).catch(() => {});
+    }
+
     return res.json({ success: true, product: badgedProduct });
   } catch (err) {
     console.error('GET /api/products/:id error:', err);
@@ -6574,10 +7201,32 @@ app.post('/api/auth/register', async (req, res) => {
     profileData.verification_token = verificationToken;
     profileData.verification_token_expires = verificationExpiry;
 
+    // Part B — Save validated seller referral attribution server-side (never trust client sellerId)
+    const rawRefCode = req.body.referralCode || req.body.ref || readCookieValue(req, REFERRAL_COOKIE_NAME) || '';
+    const refSeller = rawRefCode ? await resolveReferralSeller(String(rawRefCode)) : null;
+    if (refSeller && String(refSeller.email || '').toLowerCase() !== email.toLowerCase()) {
+      profileData.acquisition = {
+        source: 'seller_referral',
+        sellerId: String(refSeller._id),
+        referralCode: refSeller.referral_code,
+        referredAt: new Date()
+      };
+    }
+
     const result = await db.collection('profiles').insertOne(profileData);
 
     if (!result.acknowledged) {
       return res.status(500).json({ error: 'Failed to create user profile' });
+    }
+
+    if (profileData.acquisition) {
+      const visitorHash = computeVisitorKey(req, req.body.visitorId || '');
+      db.collection('referral_visits').findOneAndUpdate(
+        { referral_code: profileData.acquisition.referralCode, visitor_hash: visitorHash, converted_user_id: null },
+        { $set: { converted_user_id: String(userId), converted_at: new Date() } },
+        { sort: { created_at: -1 } }
+      ).catch(() => {});
+      clearReferralCookie(res);
     }
 
     // Send verification email
@@ -6589,6 +7238,13 @@ app.post('/api/auth/register', async (req, res) => {
     return res.json({
       success: true,
       requiresVerification: true,
+      ...(profileData.acquisition ? {
+        acquisition: {
+          source: profileData.acquisition.source,
+          referralCode: profileData.acquisition.referralCode,
+          referredAt: profileData.acquisition.referredAt
+        }
+      } : {}),
       message: 'Account created! Please check your email to verify your account before signing in.',
     });
   } catch (error) {

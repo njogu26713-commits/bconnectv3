@@ -439,7 +439,7 @@ tbody tr:last-child td { border-bottom: none; }
 }
 </style>
 <link rel="stylesheet" href="/theme.css">
-  <script src="/shared-layout.js?v=29"></script>
+  <script src="/shared-layout.js?v=30"></script>
   <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate, max-age=0">
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
@@ -483,6 +483,10 @@ tbody tr:last-child td { border-bottom: none; }
   <button class="nav-item" data-section="orders" onclick="switchSection('orders', this)" id="ordersNavBtn">
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2L3 6v14a2 2 0 002 2h14a2 2 0 002-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 01-8 0"/></svg>
     <span>Orders</span>
+  </button>
+  <button class="nav-item" data-section="referrals" onclick="switchSection('referrals', this)" id="referralsNavBtn">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+    <span>Referrals</span>
   </button>
 
   <div class="nav-section">Account</div>
@@ -1075,6 +1079,73 @@ tbody tr:last-child td { border-bottom: none; }
     </div>
   </div>
 
+  <!--  REFERRALS SECTION  -->
+  <div id="section-referrals" class="section">
+    <div class="settings-section" style="background:linear-gradient(135deg,#0f1e3d 0%,#1e3a8a 100%);color:#fff;border:none;margin-bottom:20px;">
+      <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
+        <div>
+          <div style="font-size:16px;font-weight:800;letter-spacing:-.01em;">Your Shop Referral Link</div>
+          <div style="font-size:12.5px;color:rgba(255,255,255,.78);margin-top:3px;">Share this link with customers. When they sign up, BConnect remembers your shop and prioritises your products on their homepage.</div>
+        </div>
+        <span id="refCodeBadge" style="background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.28);color:#fff;font-size:11px;font-weight:800;padding:4px 10px;border-radius:999px;letter-spacing:.05em;">CODE: —</span>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        <input id="refLinkInput" class="form-input" readonly value="Loading your referral link…" style="flex:1;min-width:220px;background:rgba(255,255,255,.12);color:#fff;border:1px solid rgba(255,255,255,.28);font-weight:600;font-size:13px;">
+        <button type="button" class="btn-primary" onclick="copyReferralLink()" style="background:#00e676;color:#0f1e3d;font-weight:800;white-space:nowrap;">Copy Link</button>
+        <button type="button" onclick="shareReferralWhatsApp()" style="padding:10px 16px;border-radius:8px;border:1px solid rgba(255,255,255,.32);background:rgba(255,255,255,.12);color:#fff;font-weight:700;font-size:13px;cursor:pointer;white-space:nowrap;">Share on WhatsApp</button>
+      </div>
+    </div>
+
+    <div class="cards" style="margin-bottom:20px;">
+      <div class="card">
+        <div class="card-label">Link Visitors</div>
+        <div class="card-value" id="refStatVisitors">0</div>
+        <div class="card-change" id="refStatUnique">0 unique visitors</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Sign-ups</div>
+        <div class="card-value" id="refStatSignups">0</div>
+        <div class="card-change" id="refStatConv">0% conversion rate</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Purchased</div>
+        <div class="card-value" id="refStatBuyers">0</div>
+        <div class="card-change" id="refStatRevenue">KES 0 referred sales</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Products Viewed</div>
+        <div class="card-value" id="refStatViews">0</div>
+        <div class="card-change" id="refStatPurchaseRate">0% signup to buyer</div>
+      </div>
+    </div>
+
+    <div class="bottom-grid">
+      <div class="chart-panel">
+        <div class="panel-header">
+          <div>
+            <div class="panel-title">Top Viewed by Referred Customers</div>
+            <div class="panel-sub">Products attracting the most interest</div>
+          </div>
+        </div>
+        <div id="refTopProducts">
+          <div style="text-align:center;padding:24px;color:var(--muted);font-size:13px;">No views from referred customers yet.</div>
+        </div>
+      </div>
+
+      <div class="quick-panel">
+        <div class="panel-header" style="margin-bottom:10px;">
+          <div>
+            <div class="panel-title">Recent Referred Sign-ups</div>
+            <div class="panel-sub">Customers who joined through your link</div>
+          </div>
+        </div>
+        <div id="refRecentSignups">
+          <div style="text-align:center;padding:24px;color:var(--muted);font-size:13px;">Share your referral link to start growing your audience.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!--  SETTINGS SECTION  -->
   <div id="section-settings" class="section">
     <div class="settings-section">
@@ -1154,6 +1225,10 @@ tbody tr:last-child td { border-bottom: none; }
     <button class="mob-nav-btn" id="mnav-orders" onclick="switchSection('orders',document.querySelector('[data-section=orders]'))">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2L3 6v14a2 2 0 002 2h14a2 2 0 002-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 01-8 0"/></svg>
       Orders
+    </button>
+    <button class="mob-nav-btn" id="mnav-referrals" onclick="switchSection('referrals',document.querySelector('[data-section=referrals]'))">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+      Referrals
     </button>
     <button class="mob-nav-btn" id="mnav-settings" onclick="switchSection('settings',document.querySelector('[data-section=settings]'))">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.07 4.93l-1.41 1.41M4.93 4.93l1.41 1.41M20 12h-2M4 12H2M19.07 19.07l-1.41-1.41M4.93 19.07l1.41-1.41M12 20v2M12 2v2"/></svg>
@@ -1452,7 +1527,7 @@ function closeSellerEntryModal(){document.querySelectorAll('.seller-entry-modal'
 function sellerEntryError(id,msg){const el=document.getElementById(id);if(el){el.textContent=msg;el.style.display='block';}}
 async function createSellerEntry(e){
   e.preventDefault();const btn=document.getElementById('seller-create-submit');const err=document.getElementById('seller-create-error');err.style.display='none';btn.disabled=true;btn.textContent='Creating account…';
-  try{const r=await fetch('/api/auth/register',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({fullName:document.getElementById('seller-create-name').value.trim(),email:document.getElementById('seller-create-email').value.trim(),phone:document.getElementById('seller-create-phone').value.trim(),password:document.getElementById('seller-create-password').value,role:'seller',business_name:document.getElementById('seller-create-business').value.trim(),bio:document.getElementById('seller-create-type').value.trim()})});const d=await r.json();if(!r.ok)throw new Error(d.error||'Could not create your seller account');localStorage.setItem('token',d.token);if(d.refreshToken)localStorage.setItem('refreshToken',d.refreshToken);window.location.href='seller-dashboard';}catch(x){btn.disabled=false;btn.textContent='Create account';sellerEntryError('seller-create-error',x.message);}
+  try{const _ref=typeof window.bConnectGetReferral==='function'?window.bConnectGetReferral():null;const _vid=typeof window.bConnectGetVisitorId==='function'?window.bConnectGetVisitorId():'';const r=await fetch('/api/auth/register',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({fullName:document.getElementById('seller-create-name').value.trim(),email:document.getElementById('seller-create-email').value.trim(),phone:document.getElementById('seller-create-phone').value.trim(),password:document.getElementById('seller-create-password').value,role:'seller',business_name:document.getElementById('seller-create-business').value.trim(),bio:document.getElementById('seller-create-type').value.trim(),...(_ref&&_ref.referralCode?{referralCode:_ref.referralCode}:{}),...(_vid?{visitorId:_vid}:{})})});const d=await r.json();if(!r.ok)throw new Error(d.error||'Could not create your seller account');if(typeof window.bConnectClearReferral==='function')window.bConnectClearReferral();localStorage.setItem('token',d.token);if(d.refreshToken)localStorage.setItem('refreshToken',d.refreshToken);window.location.href='seller-dashboard';}catch(x){btn.disabled=false;btn.textContent='Create account';sellerEntryError('seller-create-error',x.message);}
 }
 async function loginSellerEntry(e){
   e.preventDefault();const btn=document.getElementById('seller-login-submit');const err=document.getElementById('seller-login-error');err.style.display='none';btn.disabled=true;btn.textContent='Signing in…';
@@ -2457,12 +2532,104 @@ function switchSection(name, navEl) {
     'add-product': ['Add Listing', window._bcCanAutoPublish ? 'Publish a new listing directly to the marketplace' : 'Submit a new listing for admin review'],
     'add-service': ['Add Service', 'Offer a service — set packages, price & delivery time'],
     orders: ['My Orders', 'Track orders for your listings'],
+    referrals: ['Shop Referrals', 'Share your shop link and track customer conversions'],
     settings: ['Settings', 'Manage your account and profile']
   };
   if (titles[name]) {
     document.getElementById('pageTitle').textContent    = titles[name][0];
     document.getElementById('pageSubtitle').textContent = titles[name][1];
   }
+  if (name === 'referrals') loadReferralAnalytics();
+}
+
+let _refLinkCache = '';
+function escRefHtml(v) {
+  return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+async function loadReferralAnalytics() {
+  const linkInput = document.getElementById('refLinkInput');
+  const codeBadge = document.getElementById('refCodeBadge');
+  try {
+    const data = await api('/api/seller/referrals/analytics');
+    if (!data || !data.success) throw new Error((data && data.error) || 'Could not load referral analytics');
+    _refLinkCache = data.referralLink || '';
+    if (linkInput) linkInput.value = _refLinkCache;
+    if (codeBadge) codeBadge.textContent = 'CODE: ' + (data.referralCode || '—');
+    const st = data.stats || {};
+    const setText = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
+    setText('refStatVisitors', Number(st.visitors || 0).toLocaleString());
+    setText('refStatUnique', Number(st.uniqueVisitors || 0).toLocaleString() + ' unique visitors');
+    setText('refStatSignups', Number(st.registrations || 0).toLocaleString());
+    setText('refStatConv', Number(st.conversionRate || 0) + '% conversion rate');
+    setText('refStatBuyers', Number(st.purchasingCustomers || 0).toLocaleString());
+    setText('refStatRevenue', 'KES ' + Number(st.referredRevenue || 0).toLocaleString() + ' referred sales');
+    setText('refStatViews', Number(st.productsViewed || 0).toLocaleString());
+    setText('refStatPurchaseRate', Number(st.purchaseConversionRate || 0) + '% signup to buyer');
+
+    const topEl = document.getElementById('refTopProducts');
+    if (topEl) {
+      const prods = Array.isArray(data.topViewedProducts) ? data.topViewedProducts : [];
+      if (!prods.length) {
+        topEl.innerHTML = '<div style="text-align:center;padding:24px;color:var(--muted);font-size:13px;">No views from referred customers yet.</div>';
+      } else {
+        topEl.innerHTML = prods.map(p => {
+          const safeTitle = escRefHtml(p.title || 'Product');
+          const safeImg = /^(\/api\/files\/[a-f0-9]{24}|https?:\/\/)/i.test(String(p.image || '').trim()) ? escRefHtml(String(p.image).trim()) : '';
+          return `<div style="display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--border);">
+            ${safeImg ? `<img src="${safeImg}" alt="${safeTitle}" style="width:42px;height:42px;border-radius:8px;object-fit:cover;flex-shrink:0;">` : `<div style="width:42px;height:42px;border-radius:8px;background:#e2e8f0;flex-shrink:0;"></div>`}
+            <div style="flex:1;min-width:0;">
+              <div style="font-size:13px;font-weight:700;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${safeTitle}</div>
+              <div style="font-size:12px;color:var(--muted);">${p.price ? 'KES ' + Number(p.price).toLocaleString() : '—'}</div>
+            </div>
+            <span style="font-size:12px;font-weight:700;color:#1e3a8a;background:#dbeafe;padding:3px 9px;border-radius:999px;white-space:nowrap;">${Number(p.views || 0)} views</span>
+          </div>`;
+        }).join('');
+      }
+    }
+
+    const recEl = document.getElementById('refRecentSignups');
+    if (recEl) {
+      const refs = Array.isArray(data.recentReferrals) ? data.recentReferrals : [];
+      if (!refs.length) {
+        recEl.innerHTML = '<div style="text-align:center;padding:24px;color:var(--muted);font-size:13px;">Share your referral link to start growing your audience.</div>';
+      } else {
+        recEl.innerHTML = refs.map(r => {
+          const dtStr = r.joinedAt ? new Date(r.joinedAt).toLocaleDateString('en-KE', { day: 'numeric', month: 'short' }) : '—';
+          return `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--border);">
+            <div style="min-width:0;">
+              <div style="font-size:13px;font-weight:700;color:var(--ink);">${escRefHtml(r.displayName || 'Customer')}</div>
+              <div style="font-size:11.5px;color:var(--muted);">${escRefHtml(r.emailHint || '')} · ${escRefHtml(dtStr)}</div>
+            </div>
+            <span style="font-size:11px;font-weight:700;padding:3px 8px;border-radius:999px;white-space:nowrap;${r.hasPurchased ? 'background:#dcfce7;color:#166534;' : 'background:#f1f5f9;color:#475569;'}">${r.hasPurchased ? 'Purchased' : 'Joined'}</span>
+          </div>`;
+        }).join('');
+      }
+    }
+  } catch (err) {
+    if (linkInput) linkInput.value = 'Unable to load link right now';
+    showToast((err && err.message) || 'Failed to load referrals', 'error');
+  }
+}
+
+async function copyReferralLink() {
+  if (!_refLinkCache) { showToast('Referral link not ready yet', 'error'); return; }
+  try {
+    await navigator.clipboard.writeText(_refLinkCache);
+    showToast('Referral link copied!', 'success');
+  } catch (_) {
+    const inp = document.getElementById('refLinkInput');
+    if (inp) { inp.select(); document.execCommand('copy'); showToast('Referral link copied!', 'success'); }
+  }
+}
+
+function shareReferralWhatsApp() {
+  if (!_refLinkCache) { showToast('Referral link not ready yet', 'error'); return; }
+  const msg = encodeURIComponent('Check out my shop on BConnect! Sign up and browse my latest products here: ' + _refLinkCache);
+  const a = document.createElement('a');
+  a.href = 'https://wa.me/?text=' + msg;
+  a.target = '_blank';
+  a.rel = 'noopener';
+  a.click();
 }
 
 function handleSearch() {

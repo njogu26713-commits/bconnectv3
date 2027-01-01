@@ -1960,3 +1960,91 @@
     if (document.visibilityState === 'visible') hideProgress();
   });
 })();
+
+/* ── Seller Referral Capture (Part A) ────────────────────────────────────── */
+(function () {
+  var REF_STORAGE_KEY = 'bc_referral_v1';
+  var VISITOR_KEY = 'bc_visitor_id_v1';
+  var REF_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
+  function getOrCreateVisitorId() {
+    try {
+      var id = localStorage.getItem(VISITOR_KEY);
+      if (id && id.length >= 12) return id;
+      var arr = new Uint8Array(12);
+      if (window.crypto && window.crypto.getRandomValues) {
+        window.crypto.getRandomValues(arr);
+        id = Array.prototype.map.call(arr, function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
+      } else {
+        id = Math.random().toString(36).slice(2) + Date.now().toString(36);
+      }
+      localStorage.setItem(VISITOR_KEY, id);
+      return id;
+    } catch (_) { return ''; }
+  }
+
+  function readStoredReferral() {
+    try {
+      var raw = localStorage.getItem(REF_STORAGE_KEY);
+      if (!raw) return null;
+      var parsed = JSON.parse(raw);
+      if (!parsed || !parsed.referralCode) return null;
+      if (parsed.capturedAt && (Date.now() - parsed.capturedAt > REF_TTL_MS)) {
+        localStorage.removeItem(REF_STORAGE_KEY);
+        return null;
+      }
+      return parsed;
+    } catch (_) { return null; }
+  }
+
+  function saveStoredReferral(data) {
+    try { localStorage.setItem(REF_STORAGE_KEY, JSON.stringify(data)); } catch (_) {}
+  }
+
+  function clearStoredReferral() {
+    try { localStorage.removeItem(REF_STORAGE_KEY); } catch (_) {}
+  }
+
+  window.bConnectGetVisitorId = getOrCreateVisitorId;
+  window.bConnectGetReferral = readStoredReferral;
+  window.bConnectClearReferral = clearStoredReferral;
+
+  function captureFromUrl() {
+    var params;
+    try { params = new URLSearchParams(window.location.search || ''); } catch (_) { return; }
+    var rawRef = (params.get('ref') || '').trim();
+    if (!rawRef) return;
+    var cleanCode = rawRef.toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+    if (!/^[A-Z0-9_-]{4,32}$/.test(cleanCode)) return;
+    var src = (params.get('src') || 'shop_link').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 40) || 'shop_link';
+    var visitorId = getOrCreateVisitorId();
+    var landingPath = window.location.pathname || '/';
+
+    fetch('/api/referrals/track', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({
+        referralCode: cleanCode,
+        source: src,
+        landingPath: landingPath,
+        visitorId: visitorId
+      })
+    })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (data) {
+        if (!data || !data.success || !data.referralCode) return;
+        saveStoredReferral({
+          referralCode: data.referralCode,
+          source: src,
+          landingPath: landingPath,
+          sellerName: (data.seller && data.seller.name) || '',
+          sellerSlug: (data.seller && data.seller.slug) || '',
+          capturedAt: Date.now()
+        });
+      })
+      .catch(function () {});
+  }
+
+  captureFromUrl();
+})();

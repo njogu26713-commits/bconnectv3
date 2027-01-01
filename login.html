@@ -604,7 +604,7 @@ body {
 }
 </style>
 <link rel="stylesheet" href="/theme.css">
-  <script src="/shared-layout.js?v=29"></script>
+  <script src="/shared-layout.js?v=30"></script>
   <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate, max-age=0">
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
@@ -758,6 +758,7 @@ body {
     <div class="reg-scroll">
       <div class="reg-body">
         <div id="regMsg" class="reg-msg"></div>
+        <div id="regReferralBanner" style="display:none;align-items:center;gap:8px;padding:10px 12px;margin-bottom:12px;border-radius:10px;background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;font-size:.82rem;font-weight:600;"></div>
 
         <form id="registerForm">
           <!-- Name -->
@@ -1270,15 +1271,22 @@ document.getElementById('registerForm').addEventListener('submit', async functio
   setLoading('registerBtn', 'registerText', 'registerSpinner', true);
 
   try {
+    const refData = typeof window.bConnectGetReferral === 'function' ? window.bConnectGetReferral() : null;
+    const visitorId = typeof window.bConnectGetVisitorId === 'function' ? window.bConnectGetVisitorId() : '';
+    const regPayload = { email, password, fullName, phone };
+    if (refData && refData.referralCode) regPayload.referralCode = refData.referralCode;
+    if (visitorId) regPayload.visitorId = visitorId;
     const response = await fetch(`${API_BASE_URL}/api/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password, fullName, phone }),
+      credentials: 'same-origin',
+      body: JSON.stringify(regPayload),
     });
 
     const data = await response.json();
 
     if (response.ok && data.success) {
+      if (typeof window.bConnectClearReferral === 'function') window.bConnectClearReferral();
       // Show success screen
       document.getElementById('regSuccessName').textContent = fullName;
       document.getElementById('regSuccessEmail').textContent = `Verification link sent to ${email}`;
@@ -1458,6 +1466,23 @@ async function resendVerification(email, linkEl) {
       history.replaceState(null, '', window.location.pathname);
     });
   }
+})();
+
+// Show referring shop notice when visitor arrives via a seller referral link
+(function() {
+  function showRefBanner() {
+    var banner = document.getElementById('regReferralBanner');
+    if (!banner) return;
+    var ref = typeof window.bConnectGetReferral === 'function' ? window.bConnectGetReferral() : null;
+    if (!ref || !ref.referralCode) return;
+    banner.textContent = ref.sellerName
+      ? 'Joining via ' + ref.sellerName + ' on BConnect'
+      : 'Joining with referral code ' + ref.referralCode;
+    banner.style.display = 'flex';
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', showRefBanner);
+  else showRefBanner();
+  setTimeout(showRefBanner, 600);
 })();
 </script>
 

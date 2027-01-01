@@ -377,7 +377,7 @@ body{
 }
 </style>
 <link rel="stylesheet" href="/theme.css">
-  <script src="/shared-layout.js?v=29"></script>
+  <script src="/shared-layout.js?v=30"></script>
   <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate, max-age=0">
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
@@ -434,7 +434,12 @@ function showToast(msg){
   var params = new URLSearchParams(location.search);
   var id = params.get('id');
   if (!id){ showError('No product ID in URL.'); return; }
-  fetch('/api/products/' + encodeURIComponent(id))
+  var headers = {};
+  try {
+    var tok = localStorage.getItem('token') || localStorage.getItem('authToken') || localStorage.getItem('auth_token') || sessionStorage.getItem('auth_token') || '';
+    if (tok) headers['Authorization'] = 'Bearer ' + tok;
+  } catch (_) {}
+  fetch('/api/products/' + encodeURIComponent(id), { headers: headers })
     .then(function(r){ return r.json(); })
     .then(function(d){
       if (!d.success || !d.product){ showError('Product not found.'); return; }
