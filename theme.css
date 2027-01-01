@@ -105,3 +105,28 @@ body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; 
   }
 }
 
+/* --- Verified Business Seller Badge ------------------------- */
+.bc-verified-biz-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: #fef3c7;
+  background: linear-gradient(135deg, #0f1e3d 0%, #1e3a8a 100%);
+  border: 1px solid #f59e0b;
+  box-shadow: 0 2px 6px rgba(15, 30, 61, 0.22);
+  white-space: nowrap;
+  flex-shrink: 0;
+  line-height: 1.2;
+}
+.bc-verified-biz-badge svg {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+  color: #fbbf24;
+}
+

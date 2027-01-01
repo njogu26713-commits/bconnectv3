@@ -2677,7 +2677,15 @@ function openProductModal(p) {
   // Seller info
   const sellerName = p.seller_name || p.sellerName || 'BConnect Official';
   const sellerNameEl = document.getElementById('pm-seller-name');
-  if (sellerNameEl) sellerNameEl.textContent = sellerName;
+  if (sellerNameEl) {
+    sellerNameEl.textContent = sellerName;
+    if (p.seller_verified_business) {
+      const bizBadge = document.createElement('span');
+      bizBadge.className = 'bc-verified-biz-badge';
+      bizBadge.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l3 2.2 3.7.3 1.1 3.5L22 11l-2.2 3-1.1 3.5-3.7.3L12 22l-3-2.2-3.7-.3-1.1-3.5L2 11l2.2-3 1.1-3.5 3.7-.3L12 2z"/><path d="M9 12l2 2 4-4"/></svg>Verified Business';
+      sellerNameEl.appendChild(bizBadge);
+    }
+  }
   const avatarEl = document.getElementById('pm-seller-avatar');
   if (avatarEl) avatarEl.textContent = sellerName.charAt(0).toUpperCase();
 

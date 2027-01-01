@@ -496,6 +496,7 @@ tbody tr:last-child td { border-bottom: none; }
     <div class="user-info">
       <div class="user-name" id="sidebarName">Loading…</div>
       <div class="user-role" id="sidebarRole">Seller</div>
+      <div id="sidebarVerifiedBadge" style="display:none;margin-top:4px;"><span class="bc-verified-biz-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l3 2.2 3.7.3 1.1 3.5L22 11l-2.2 3-1.1 3.5-3.7.3L12 22l-3-2.2-3.7-.3-1.1-3.5L2 11l2.2-3 1.1-3.5 3.7-.3L12 2z"/><path d="M9 12l2 2 4-4"/></svg>Verified Business Seller</span></div>
     </div>
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8895b3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><path d="M9 18l6-6-6-6"/></svg>
   </div>
@@ -1658,20 +1659,37 @@ async function loadProducts() {
   if (!data.success) return;
   allProducts = data.products || [];
   renderProducts(allProducts);
-  // Update quota banner
+  // Update quota banner & verified business seller badge
   const q = data.quota;
   if (q) {
+    const sidebarBadge = document.getElementById('sidebarVerifiedBadge');
+    if (sidebarBadge) sidebarBadge.style.display = q.isVerifiedBusiness ? 'block' : 'none';
     const banner = document.getElementById('listingQuotaBanner');
-    if (q.hasUnlimited) {
-      document.getElementById('quotaTitle').textContent = ' Unlimited Plan Active';
-      document.getElementById('quotaSubtitle').textContent = `Subscription active  expires ${new Date(q.subExpiresAt).toLocaleDateString('en-KE',{day:'numeric',month:'short',year:'numeric'})}`;
-      document.getElementById('quotaCount').textContent = '∞';
+    const titleEl = document.getElementById('quotaTitle');
+    const subEl = document.getElementById('quotaSubtitle');
+    const countEl = document.getElementById('quotaCount');
+    const verifiedSvg = '<span class="bc-verified-biz-badge" style="margin-left:8px;vertical-align:middle;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l3 2.2 3.7.3 1.1 3.5L22 11l-2.2 3-1.1 3.5-3.7.3L12 22l-3-2.2-3.7-.3-1.1-3.5L2 11l2.2-3 1.1-3.5 3.7-.3L12 2z"/><path d="M9 12l2 2 4-4"/></svg>Verified Business Seller</span>';
+    if (q.isAdminUnlimited) {
+      titleEl.innerHTML = 'Unlimited Admin Seller Plan' + (q.isVerifiedBusiness ? verifiedSvg : '');
+      subEl.textContent = `${q.used} listings published · No listing limit or fees apply`;
+      countEl.textContent = '∞';
+      banner.style.background = 'linear-gradient(135deg,#0f1e3d,#1e3a8a)';
+      banner.style.borderColor = '#f59e0b';
+      banner.style.display = 'flex';
+    } else if (q.hasUnlimited) {
+      titleEl.innerHTML = 'Unlimited Plan Active' + (q.isVerifiedBusiness ? verifiedSvg : '');
+      subEl.textContent = q.subExpiresAt
+        ? `Subscription active · expires ${new Date(q.subExpiresAt).toLocaleDateString('en-KE',{day:'numeric',month:'short',year:'numeric'})}`
+        : 'Unlimited listings enabled';
+      countEl.textContent = '∞';
+      banner.style.background = 'linear-gradient(135deg,#0a0f1e,#1e2a45)';
+      banner.style.borderColor = '#00e676';
       banner.style.display = 'flex';
     } else {
       const rem = q.freeRemaining ?? Math.max(0, q.limit - q.used);
-      document.getElementById('quotaTitle').textContent = rem === 0 ? 'Free Listings Exhausted' : 'Free Listings Remaining';
-      document.getElementById('quotaSubtitle').textContent = `${q.used} of ${q.limit} free listings used`;
-      document.getElementById('quotaCount').textContent = rem;
+      titleEl.innerHTML = (rem === 0 ? 'Free Listings Exhausted' : 'Free Listings Remaining') + (q.isVerifiedBusiness ? verifiedSvg : '');
+      subEl.textContent = `${q.used} of ${q.limit} free listings used`;
+      countEl.textContent = rem;
       banner.style.background = rem === 0 ? 'linear-gradient(135deg,#1a0a0a,#2d1a1a)' : 'linear-gradient(135deg,#0a0f1e,#1e2a45)';
       banner.style.borderColor = rem === 0 ? '#f87171' : '#00e676';
       banner.style.display = 'flex';

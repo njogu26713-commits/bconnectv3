@@ -38,7 +38,7 @@ try {
 } catch (e) {
   console.warn('[WARN] Cloudinary SDK failed to initialize; uploads will use fallback storage:', e.message);
 }
-dotenv.config({ override: true });
+dotenv.config();
 
 const VAPID_PUBLIC_KEY = process.env.VAPID_PUBLIC_KEY || '';
 const VAPID_PRIVATE_KEY = process.env.VAPID_PRIVATE_KEY || '';
@@ -312,6 +312,49 @@ function sendHtmlPage(req, res, next) {
 }
 app.use(sendHtmlPage);
 
+const PUBLIC_CLIENT_JS = new Set([
+  'api-client.js',
+  'bc-lightbox.js',
+  'dialogs.js',
+  'payment-modal.js',
+  'profile-widget.js',
+  'shared-layout.js',
+  'sw.js'
+]);
+const BLOCKED_STATIC_EXTENSIONS = /\.(json|md|yml|yaml|toml|lock|sql|env|log|sh|map)$/i;
+const BLOCKED_STATIC_PREFIXES = ['/whatsapp-bot', '/node_modules', '/.github', '/.vscode', '/.git'];
+const BLOCKED_STATIC_FILES = new Set([
+  '/dockerfile', '/.dockerignore', '/.gitignore', '/.vercelignore',
+  '/server.js', '/email.js', '/sms.js', '/seed-events.js'
+]);
+
+function guardStaticAssets(req, res, next) {
+  if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+  const reqPath = (req.path || '/').toLowerCase();
+  if (reqPath.startsWith('/api/') || reqPath === '/api') return next();
+
+  // Block dotfiles and sensitive directories (allow /.well-known if ever added)
+  const segments = reqPath.split('/').filter(Boolean);
+  if (segments.some(seg => seg.startsWith('.') && seg !== '.well-known')) {
+    return res.status(404).end();
+  }
+  if (BLOCKED_STATIC_PREFIXES.some(prefix => reqPath === prefix || reqPath.startsWith(prefix + '/'))) {
+    return res.status(404).end();
+  }
+  if (BLOCKED_STATIC_FILES.has(reqPath) || BLOCKED_STATIC_EXTENSIONS.test(reqPath)) {
+    return res.status(404).end();
+  }
+  if (reqPath.endsWith('.js')) {
+    const base = path.posix.basename(reqPath);
+    const inAllowedDir = segments.length === 1 || (segments.length === 2 && segments[0] === 'public');
+    if (!inAllowedDir || !PUBLIC_CLIENT_JS.has(base)) {
+      return res.status(404).end();
+    }
+  }
+  return next();
+}
+
+app.use(guardStaticAssets);
 app.use(express.static(__dirname, {
   dotfiles: 'deny',
   maxAge: NODE_ENV === 'production' ? '1h' : 0,
@@ -497,6 +540,7 @@ async function connectToMongoDB({ silent = false } = {}) {
       }
       console.log('[OK] Successfully connected to MongoDB Atlas.');
       startHeartbeat();
+      ensureDatabaseIndexes(newDb).catch(err => console.warn('[WARN] Index setup error:', err && err.message));
       return true;
     } catch (error) {
       const delay = Math.min(1000 * Math.pow(2, attempt - 1), maxDelayMs);
@@ -546,6 +590,49 @@ function startHeartbeat() {
     }
   }, 30000);
   if (heartbeatTimer.unref) heartbeatTimer.unref();
+}
+
+async function ensureDatabaseIndexes(database) {
+  if (!database) return;
+  const specs = [
+    ['profiles', { email: 1 }, { unique: true, sparse: true }],
+    ['profiles', { phone: 1 }, { sparse: true }],
+    ['profiles', { role: 1 }, {}],
+    ['orders', { order_id: 1 }, { unique: true, sparse: true }],
+    ['orders', { checkout_request_id: 1 }, { sparse: true }],
+    ['orders', { buyer_id: 1, created_at: -1 }, {}],
+    ['transactions', { order_id: 1 }, { sparse: true }],
+    ['transactions', { mpesa_receipt_number: 1 }, { unique: true, sparse: true }],
+    ['transactions', { created_at: -1 }, {}],
+    ['rent_payments', { order_id: 1 }, { unique: true, sparse: true }],
+    ['rent_payments', { tenant_id: 1, created_at: -1 }, {}],
+    ['rent_payments', { property_id: 1, created_at: -1 }, {}],
+    ['properties', { active: 1, category: 1, created_at: -1 }, {}],
+    ['properties', { listing_type: 1, active: 1 }, {}],
+    ['properties', { seller_id: 1 }, {}],
+    ['services', { active: 1, category: 1, created_at: -1 }, {}],
+    ['events', { active: 1, category: 1, event_date: 1 }, {}],
+    ['notifications', { user_id: 1, is_read: 1, created_at: -1 }, {}],
+    ['landlord_properties', { listOnMarketplace: 1, marketplaceStatus: 1 }, {}]
+  ];
+  let created = 0;
+  for (const [col, keys, options] of specs) {
+    try {
+      await database.collection(col).createIndex(keys, { background: true, ...options });
+      created += 1;
+    } catch (err) {
+      console.warn(`[WARN] Index skipped on ${col} (${Object.keys(keys).join(',')}):`, err && err.message);
+    }
+  }
+  console.log(`[OK] Verified ${created}/${specs.length} MongoDB indexes.`);
+}
+
+function safeSecretEqual(provided, expected) {
+  if (typeof provided !== 'string' || typeof expected !== 'string' || !expected) return false;
+  const a = Buffer.from(provided, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
 }
 
 process.on('unhandledRejection', (reason) => {
@@ -781,6 +868,36 @@ function resolveAdminRole(user) {
   if (email && configuredAdminEmails().has(email)) return 'super_admin';
   if (String(user?.role || '').toLowerCase() === 'admin') return 'super_admin';
   return null;
+}
+
+function isVerifiedBusinessSeller(profile) {
+  if (!profile) return false;
+  if (resolveAdminRole(profile)) return true;
+  return profile.verified_business === true || profile.is_verified_business === true;
+}
+
+async function attachSellerBadges(items) {
+  if (!db || !Array.isArray(items) || items.length === 0) return items;
+  const sellerIds = [...new Set(items.map(item => item && item.seller_id ? String(item.seller_id).trim() : '').filter(Boolean))];
+  if (sellerIds.length === 0) return items.map(item => ({ ...item, seller_verified_business: false }));
+  const oids = sellerIds.map(id => { try { return new ObjectId(id); } catch (_) { return null; } }).filter(Boolean);
+  const badgeMap = new Map();
+  if (oids.length > 0) {
+    try {
+      const profiles = await db.collection('profiles')
+        .find({ _id: { $in: oids } }, { projection: { _id: 1, role: 1, email: 1, verified_business: 1, is_verified_business: 1 } })
+        .toArray();
+      for (const p of profiles) {
+        badgeMap.set(String(p._id), isVerifiedBusinessSeller(p));
+      }
+    } catch (err) {
+      console.warn('[WARN] Failed to resolve seller badges:', err && err.message);
+    }
+  }
+  return items.map(item => ({
+    ...item,
+    seller_verified_business: item && item.seller_id ? Boolean(badgeMap.get(String(item.seller_id))) : false
+  }));
 }
 
 const ADMIN_FINANCE_PATHS = [
@@ -1411,7 +1528,8 @@ app.get('/api/health', async (_req, res) => {
   };
 
   // MongoDB
-  if (!process.env.MONGODB_URI) {
+  const configuredMongoUri = (process.env.MONGO_URI || process.env.MONGODB_URI || '').trim();
+  if (!configuredMongoUri) {
     result.services.mongodb = { configured: false, status: 'not_configured' };
   } else if (!db) {
     result.services.mongodb = { configured: true, status: 'disconnected' };
@@ -1459,21 +1577,28 @@ app.get('/admin-access', async (req, res) => {
     const { key } = req.query;
     const ACCESS_KEY = process.env.ADMIN_SETUP_KEY;
     if (!ACCESS_KEY) return res.status(403).send('Access denied — ADMIN_SETUP_KEY not configured');
-    if (key !== ACCESS_KEY) return res.status(403).send('Access denied');
+    if (!safeSecretEqual(typeof key === 'string' ? key : '', ACCESS_KEY)) return res.status(403).send('Access denied');
 
-    const admin = await db.collection('profiles').findOne({ email: 'githinjibrian49@gmail.com' });
+    const configuredAdminEmail = String(
+      ADMIN_SUPER_EMAIL || String(process.env.ADMIN_EMAILS || '').split(',')[0] || ''
+    ).trim().toLowerCase();
+    if (!configuredAdminEmail) {
+      return res.status(403).send('Access denied — configure ADMIN_SUPER_EMAIL or ADMIN_EMAILS');
+    }
+    const admin = await db.collection('profiles').findOne({ email: configuredAdminEmail });
     if (!admin) return res.status(404).send('Admin account not found');
 
     const token = generateToken(admin._id.toString());
     const user = { id: admin._id.toString(), email: admin.email, name: admin.full_name, role: 'admin' };
+    const safeJson = (val) => JSON.stringify(val).replace(/</g, '\\u003c');
 
     res.send(`<!DOCTYPE html><html><head><title>Admin Access</title></head><body>
       <p style="font-family:sans-serif;padding:20px;">Logging you in...</p>
       <script>
-        localStorage.setItem('token', '${token}');
-        localStorage.setItem('authToken', '${token}');
-        localStorage.setItem('user', '${JSON.stringify(user)}');
-        localStorage.setItem('userProfile', '${JSON.stringify({ name: user.name, email: user.email, role: user.role })}');
+        localStorage.setItem('token', ${safeJson(token)});
+        localStorage.setItem('authToken', ${safeJson(token)});
+        localStorage.setItem('user', ${safeJson(JSON.stringify(user))});
+        localStorage.setItem('userProfile', ${safeJson(JSON.stringify({ name: user.name, email: user.email, role: user.role }))});
         window.location.href = '/admin';
       </script>
     </body></html>`);
@@ -1482,8 +1607,8 @@ app.get('/admin-access', async (req, res) => {
   }
 });
 
-// Test email endpoint — send any email type with sample data
-app.post('/api/test-email', async (req, res) => {
+// Test email endpoint — admin only
+app.post('/api/test-email', requireAuth, requireAdmin, async (req, res) => {
   try {
     const { to, type = 'welcome' } = req.body;
     if (!to) return res.status(400).json({ error: 'Missing "to" email address' });
@@ -1579,7 +1704,7 @@ app.post('/api/admin/setup', async (req, res) => {
     // Require a setup secret key to prevent abuse
     const SETUP_KEY = process.env.ADMIN_SETUP_KEY;
     if (!SETUP_KEY) return res.status(403).json({ error: 'Admin setup is disabled — ADMIN_SETUP_KEY not configured' });
-    if (secretKey !== SETUP_KEY) {
+    if (!safeSecretEqual(typeof secretKey === 'string' ? secretKey : '', SETUP_KEY)) {
       return res.status(403).json({ error: 'Invalid setup key' });
     }
 
@@ -2046,7 +2171,7 @@ app.post('/api/admin/users/:id/resend-verification', async (req, res) => {
       { _id: new ObjectId(id) },
       { $set: { verification_token: verificationToken, verification_token_expires: verificationExpiry } }
     );
-    const baseUrl = process.env.APP_URL || (process.env.REPLIT_DEV_DOMAIN ? `https://${process.env.REPLIT_DEV_DOMAIN}` : 'http://localhost:5000');
+    const baseUrl = process.env.APP_URL || (process.env.REPLIT_DEV_DOMAIN ? `https://${process.env.REPLIT_DEV_DOMAIN}` : `http://localhost:${PORT}`);
     const verifyUrl = `${baseUrl}/api/auth/verify-email?token=${verificationToken}`;
     const { text: vText, html: vHtml } = emailVerificationEmail(user.full_name, verifyUrl);
     await sendEmail(user.email, 'Verify your BConnect email', vText, vHtml);
@@ -2503,6 +2628,7 @@ async function fetchFeaturedSellersData() {
         _id: sid,
         name: p.full_name || p.name || p.business_name || p.email || 'BConnect Seller',
         avatar_url: p.avatar_url || null,
+        is_verified_business: isVerifiedBusinessSeller(p),
         listings,
         listingCount
       };
@@ -2565,11 +2691,15 @@ async function fetchHomepagePriorityData() {
     };
   }
 
-  const [sliders, products, featured, featuredSellers] = await Promise.all([
+  const [sliders, rawProducts, rawFeatured, featuredSellers] = await Promise.all([
     db.collection('sliders').find({ active: true }).sort({ order: 1 }).limit(20).toArray().catch(() => []),
     db.collection('properties').find(HOMEPAGE_PRODUCT_FILTER).sort({ created_at: -1 }).limit(20).toArray().catch(() => []),
     db.collection('properties').find({ active: true, premium_featured: true }).sort({ created_at: -1 }).limit(12).toArray().catch(() => []),
     fetchFeaturedSellersData()
+  ]);
+  const [products, featured] = await Promise.all([
+    attachSellerBadges(rawProducts),
+    attachSellerBadges(rawFeatured)
   ]);
 
   const payload = {
@@ -2796,7 +2926,7 @@ app.get('/api/featured-sellers', async (req, res) => {
 });
 
 // GET /api/admin/featured-sellers — returns current pinned seller IDs
-app.get('/api/admin/featured-sellers', async (req, res) => {
+app.get('/api/admin/featured-sellers', requireAuth, requireAdmin, async (req, res) => {
   try {
     if (!db) return res.json({ success: true, sellerIds: [] });
     const doc = await db.collection('settings').findOne({ _id: 'featured_sellers' }).catch(() => null);
@@ -2807,7 +2937,7 @@ app.get('/api/admin/featured-sellers', async (req, res) => {
 });
 
 // POST /api/admin/featured-sellers — save up to 5 seller IDs
-app.post('/api/admin/featured-sellers', async (req, res) => {
+app.post('/api/admin/featured-sellers', requireAuth, requireAdmin, async (req, res) => {
   try {
     if (!db) return res.status(500).json({ error: 'Database not connected' });
     const { sellerIds } = req.body;
@@ -2946,7 +3076,8 @@ app.get('/api/products', async (req, res) => {
       };
     });
 
-    return res.json({ success: true, products: normalizedResults });
+    const badgedResults = await attachSellerBadges(normalizedResults);
+    return res.json({ success: true, products: badgedResults });
   } catch (error) {
     console.error('Products endpoint error:', error);
     return res.json({ success: true, products: [] });
@@ -3051,7 +3182,8 @@ app.get('/api/products/:id', async (req, res) => {
     let product = null;
     try { product = await db.collection('properties').findOne({ _id: new ObjectId(id) }); } catch(e) {}
     if (!product) return res.status(404).json({ error: 'Product not found' });
-    return res.json({ success: true, product });
+    const [badgedProduct] = await attachSellerBadges([product]);
+    return res.json({ success: true, product: badgedProduct });
   } catch (err) {
     console.error('GET /api/products/:id error:', err);
     return res.status(500).json({ error: 'Server error' });
@@ -3206,7 +3338,8 @@ app.get('/api/services', async (req, res) => {
       price: service.price || service.rate || 0
     }));
 
-    return res.json({ success: true, services: normalizedResults });
+    const badgedServices = await attachSellerBadges(normalizedResults);
+    return res.json({ success: true, services: badgedServices });
   } catch (error) {
     console.error('Services endpoint error:', error);
     return res.json({ success: true, services: [] });
@@ -6337,7 +6470,7 @@ app.post('/api/auth/register', async (req, res) => {
     }
 
     // Send verification email
-    const baseUrl = process.env.APP_URL || (process.env.REPLIT_DEV_DOMAIN ? `https://${process.env.REPLIT_DEV_DOMAIN}` : 'http://localhost:5000');
+    const baseUrl = process.env.APP_URL || (process.env.REPLIT_DEV_DOMAIN ? `https://${process.env.REPLIT_DEV_DOMAIN}` : `http://localhost:${PORT}`);
     const verifyUrl = `${baseUrl}/api/auth/verify-email?token=${verificationToken}`;
     const { text: vText, html: vHtml } = emailVerificationEmail(fullName, verifyUrl);
     sendEmail(email.toLowerCase(), 'Verify your BConnect email', vText, vHtml);
@@ -6377,7 +6510,7 @@ app.get('/api/auth/verify-email', async (req, res) => {
     const { text: wText, html: wHtml } = welcomeEmail(user.full_name, user.role);
     sendEmail(user.email, 'Welcome to BConnect!', wText, wHtml);
 
-    const baseUrl = process.env.APP_URL || (process.env.REPLIT_DEV_DOMAIN ? `https://${process.env.REPLIT_DEV_DOMAIN}` : 'http://localhost:5000');
+    const baseUrl = process.env.APP_URL || (process.env.REPLIT_DEV_DOMAIN ? `https://${process.env.REPLIT_DEV_DOMAIN}` : `http://localhost:${PORT}`);
     return res.send(verifyPage('Email Verified!', 'Your email has been verified successfully. You can now sign in to your BConnect account.', true, `${baseUrl}/login?verified=1`));
   } catch (err) {
     console.error('Email verify error:', err);
@@ -6414,7 +6547,7 @@ app.post('/api/auth/resend-verification', async (req, res) => {
       { $set: { verification_token: verificationToken, verification_token_expires: verificationExpiry } }
     );
 
-    const baseUrl = process.env.APP_URL || (process.env.REPLIT_DEV_DOMAIN ? `https://${process.env.REPLIT_DEV_DOMAIN}` : 'http://localhost:5000');
+    const baseUrl = process.env.APP_URL || (process.env.REPLIT_DEV_DOMAIN ? `https://${process.env.REPLIT_DEV_DOMAIN}` : `http://localhost:${PORT}`);
     const verifyUrl = `${baseUrl}/api/auth/verify-email?token=${verificationToken}`;
     const { text: vText, html: vHtml } = emailVerificationEmail(user.full_name, verifyUrl);
     await sendEmail(user.email, 'Verify your BConnect email', vText, vHtml);
@@ -6613,7 +6746,7 @@ app.post('/api/auth/forgot-password', async (req, res) => {
       { $set: { reset_token: token, reset_token_expires: expiry } }
     );
 
-    const baseUrl = process.env.APP_URL || (process.env.REPLIT_DEV_DOMAIN ? `https://${process.env.REPLIT_DEV_DOMAIN}` : 'http://localhost:5000');
+    const baseUrl = process.env.APP_URL || (process.env.REPLIT_DEV_DOMAIN ? `https://${process.env.REPLIT_DEV_DOMAIN}` : `http://localhost:${PORT}`);
     const resetUrl = `${baseUrl}/reset-password?token=${token}`;
 
     const { text, html } = passwordResetEmail(user.full_name || user.email, resetUrl);
@@ -10331,10 +10464,24 @@ app.get('/api/seller/products', requireAuth, async (req, res) => {
 
     const FREE_LISTING_LIMIT = 4;
     const used = products.length;
-    const hasUnlimited = !!activeSub;
+    const isAdminSeller = Boolean(resolveAdminRole(req.user));
+    const isVerifiedBusiness = isVerifiedBusinessSeller(req.user);
+    const hasUnlimited = isAdminSeller || !!activeSub;
     const freeRemaining = hasUnlimited ? null : Math.max(0, FREE_LISTING_LIMIT - used);
 
-    return res.json({ success: true, products, quota: { used, limit: FREE_LISTING_LIMIT, freeRemaining, hasUnlimited, subExpiresAt: activeSub?.expiresAt || null } });
+    return res.json({
+      success: true,
+      products,
+      quota: {
+        used,
+        limit: FREE_LISTING_LIMIT,
+        freeRemaining,
+        hasUnlimited,
+        isAdminUnlimited: isAdminSeller,
+        isVerifiedBusiness,
+        subExpiresAt: activeSub?.expiresAt || null
+      }
+    });
   } catch (err) {
     console.error('Seller products error:', err);
     res.status(500).json({ error: 'Server error' });
@@ -10620,10 +10767,12 @@ app.post('/api/seller/products', requireAuth, async (req, res) => {
       sellerId: sellerObjId, status: 'active', expiresAt: { $gt: new Date() }
     });
 
+    const isAdminSeller = Boolean(resolveAdminRole(req.user));
+    const isVerifiedBusiness = isVerifiedBusinessSeller(req.user);
     const existingCount = await db.collection('properties').countDocuments({ seller_id: sellerId });
     const FREE_LISTING_LIMIT = 4;
     const LISTING_FEE_KES = 200;
-    const shouldCharge = !activeSub && existingCount >= FREE_LISTING_LIMIT;
+    const shouldCharge = !isAdminSeller && !activeSub && existingCount >= FREE_LISTING_LIMIT;
 
     if (shouldCharge && !paymentOrderId) {
       return res.status(402).json({
@@ -10698,6 +10847,7 @@ app.post('/api/seller/products', requireAuth, async (req, res) => {
       seller_id:   sellerId,
       seller_name: req.user.name || req.user.full_name || '',
       seller_email:req.user.email || '',
+      seller_verified_business: isVerifiedBusiness,
       status:      'pending',
       active:      false,
       rejection_reason: null,
@@ -11714,11 +11864,21 @@ app.post('/api/admin/broadcast-email', broadcastUpload.fields([
 // ============ END BROADCAST EMAIL ============
 
 // 
-app.use((err, req, res, next) => {
+function handleAppError(err, req, res, next) {
   if (res.headersSent) return next(err);
-  console.warn(`Request error [${req.method} ${req.url}]:`, err && err.message ? err.message : err);
+  const errMsg = err && err.message ? err.message : String(err);
+  const errName = err && err.name ? err.name : '';
+  if (/Mongo(ose|Network|ServerSelection|Topology|NotConnected)Error/i.test(errName) || /buffering timed out|ECONNREFUSED|Mongo/i.test(errMsg)) {
+    console.warn(`[AI Studio] Database offline [${req.method} ${req.url}] — returning graceful fallback`);
+    if (req.method === 'GET') {
+      return res.json(req.path.endsWith('s') || req.path.endsWith('s/') ? [] : {});
+    }
+    return res.status(503).json({ error: 'Service temporarily unavailable (database offline)' });
+  }
+  console.warn(`Request error [${req.method} ${req.url}]:`, errMsg);
   res.status(500).json({ error: 'Internal server error' });
-});
+}
+app.use(handleAppError);
 
 // ═══════════════════════════════════════════════
 //  EVENT SUBMISSIONS (public organizer portal)
@@ -11823,7 +11983,7 @@ app.put('/api/admin/event-submissions/:id/approve', async (req, res) => {
           },
           { upsert: true }
         );
-        const baseUrl = process.env.APP_URL || `https://${process.env.REPLIT_DEV_DOMAIN || 'localhost:5000'}`;
+        const baseUrl = process.env.APP_URL || (process.env.REPLIT_DEV_DOMAIN ? `https://${process.env.REPLIT_DEV_DOMAIN}` : `http://localhost:${PORT}`);
         const setupUrl = `${baseUrl}/organizer-setup?token=${setupToken}`;
         const { text, html } = organizerApprovalEmail(orgName, sub.title, setupUrl);
         await sendEmail(orgEmail, '<span class="ui-icon ui-icon-celebrate" aria-hidden="true"></span> Your Event Is Live — Set Up Your Organizer Dashboard', text, html);
@@ -11874,7 +12034,7 @@ app.get('/api/admin/users-list', async (req, res) => {
  * Body: { phone: "+2547XXXXXXXX", message: "Hello!" }
  * The API key lives server-side only — never exposed to the frontend.
  */
-app.post('/api/send-sms', async (req, res) => {
+app.post('/api/send-sms', requireAuth, requireAdmin, async (req, res) => {
   try {
     // Guard: feature not configured
     if (!SMS_ENABLED) {
@@ -11915,7 +12075,10 @@ app.post('/api/send-sms', async (req, res) => {
  * Quick smoke-test route — sends a test SMS to the given number.
  * Remove or restrict this in production.
  */
-app.get('/api/send-sms/test', async (req, res) => {
+app.get('/api/send-sms/test', requireAuth, requireAdmin, async (req, res) => {
+  if (NODE_ENV === 'production') {
+    return res.status(404).json({ success: false, error: 'Not found' });
+  }
   if (!SMS_ENABLED) {
     return res.status(503).json({ success: false, error: 'SMS not configured.' });
   }
@@ -11927,6 +12090,8 @@ app.get('/api/send-sms/test', async (req, res) => {
   const result = await sendSMS(phone, message);
   return res.status(result.success ? 200 : 400).json(result);
 });
+
+app.use(handleAppError);
 
 // ── AUTO-CLEANUP: delete unverified accounts whose token expired > 7 days ago ──
 function scheduleUnverifiedCleanup() {
