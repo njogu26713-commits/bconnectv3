@@ -1,10 +1,10 @@
-const CACHE_NAME = 'bconnect-shell-v28';
+const CACHE_NAME = 'bconnect-shell-v29';
 const APP_SHELL = [
   '/',
   '/theme.css',
   '/global.css',
   '/desktop-frame.css',
-  '/shared-layout.js?v=30',
+  '/shared-layout.js?v=31',
   '/bconnect-badge-nobg.png',
   '/manifest.webmanifest',
   '/icons/icon-192.png',

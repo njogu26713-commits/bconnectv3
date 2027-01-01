@@ -363,6 +363,7 @@ app.get('/shop/:slug', async (req, res) => {
       if (normalizedCode) {
         params.set('ref', normalizedCode);
         params.set('src', 'shop_link');
+        params.set('rlogged', '1');
       }
       return res.redirect(302, `/products?${params.toString()}`);
     }
@@ -1192,6 +1193,11 @@ function scorePersonalizedProduct(product, referredSellerId, categoryWeights, no
   }
   const views = Number(product?.views || 0);
   if (views > 0) score += Math.min(25, Math.log10(views + 1) * 12);
+  const sales = Number(product?.sales_count || product?.orders_count || product?.sold_count || 0);
+  if (sales > 0) score += Math.min(20, Math.log10(sales + 1) * 14);
+  const rating = Number(product?.rating || product?.avg_rating || 0);
+  if (rating >= 4) score += 8;
+  else if (rating >= 3) score += 4;
   if (product?.premium_featured) score += 20;
   const createdMs = product?.created_at ? new Date(product.created_at).getTime() : 0;
   if (createdMs && nowMs - createdMs < 14 * 24 * 60 * 60 * 1000) {
@@ -7221,8 +7227,10 @@ app.post('/api/auth/register', async (req, res) => {
 
     if (profileData.acquisition) {
       const visitorHash = computeVisitorKey(req, req.body.visitorId || '');
+      const fallbackHash = computeVisitorKey(req, '');
+      const hashCandidates = visitorHash === fallbackHash ? [visitorHash] : [visitorHash, fallbackHash];
       db.collection('referral_visits').findOneAndUpdate(
-        { referral_code: profileData.acquisition.referralCode, visitor_hash: visitorHash, converted_user_id: null },
+        { referral_code: profileData.acquisition.referralCode, visitor_hash: { $in: hashCandidates }, converted_user_id: null },
         { $set: { converted_user_id: String(userId), converted_at: new Date() } },
         { sort: { created_at: -1 } }
       ).catch(() => {});

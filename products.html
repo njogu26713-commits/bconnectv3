@@ -1383,7 +1383,7 @@ body {
 </style>
 <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
 <link rel="stylesheet" href="/theme.css">
-  <script src="/shared-layout.js?v=30"></script>
+  <script src="/shared-layout.js?v=31"></script>
   <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate, max-age=0">
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
@@ -1740,12 +1740,18 @@ async function loadProducts() {
 
     // Show active filter banner if pre-filtered
     if (urlSeller || urlLocation) {
+      const escBanner = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
       const parts = [];
-      if (urlSellerName) parts.push('Seller: <strong>' + urlSellerName + '</strong>');
+      if (urlSellerName) parts.push('Seller: <strong>' + escBanner(urlSellerName) + '</strong>');
       else if (urlSeller) parts.push('Seller filtered');
-      if (urlLocation)    parts.push('Location: <strong>' + urlLocation + '</strong>');
+      if (urlLocation)    parts.push('Location: <strong>' + escBanner(urlLocation) + '</strong>');
+      const hasRef = Boolean(urlParams.get('ref'));
+      const isSignedIn = Boolean(localStorage.getItem('token') || localStorage.getItem('authToken') || localStorage.getItem('auth_token'));
+      const refCta = (hasRef && !isSignedIn)
+        ? ' &nbsp;·&nbsp; <a href="login#signup" style="color:#1e3a8a;font-weight:700;text-decoration:underline;">Create account to save this shop</a>'
+        : '';
       const banner = document.getElementById('sf-active-banner');
-      banner.innerHTML = '<span class="ui-icon ui-icon-search" aria-hidden="true"></span> Showing: ' + parts.join(' &nbsp;·&nbsp; ');
+      banner.innerHTML = '<span class="ui-icon ui-icon-search" aria-hidden="true"></span> Showing: ' + parts.join(' &nbsp;·&nbsp; ') + refCta;
       banner.classList.add('show');
       document.getElementById('sf-clear-btn').style.display = '';
     }

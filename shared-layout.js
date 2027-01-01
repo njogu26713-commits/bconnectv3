@@ -2017,23 +2017,28 @@
     var cleanCode = rawRef.toUpperCase().replace(/[^A-Z0-9_-]/g, '');
     if (!/^[A-Z0-9_-]{4,32}$/.test(cleanCode)) return;
     var src = (params.get('src') || 'shop_link').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 40) || 'shop_link';
+    var alreadyLogged = params.get('rlogged') === '1';
     var visitorId = getOrCreateVisitorId();
     var landingPath = window.location.pathname || '/';
 
-    fetch('/api/referrals/track', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'same-origin',
-      body: JSON.stringify({
-        referralCode: cleanCode,
-        source: src,
-        landingPath: landingPath,
-        visitorId: visitorId
-      })
-    })
+    var reqPromise = alreadyLogged
+      ? fetch('/api/referrals/validate/' + encodeURIComponent(cleanCode), { credentials: 'same-origin' })
+      : fetch('/api/referrals/track', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({
+            referralCode: cleanCode,
+            source: src,
+            landingPath: landingPath,
+            visitorId: visitorId
+          })
+        });
+
+    reqPromise
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (data) {
-        if (!data || !data.success || !data.referralCode) return;
+        if (!data || (!data.success && !data.valid) || !data.referralCode) return;
         saveStoredReferral({
           referralCode: data.referralCode,
           source: src,
