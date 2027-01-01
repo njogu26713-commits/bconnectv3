@@ -275,7 +275,7 @@ const SHELL_ELIGIBLE_PAGES = new Set([
   'ai-assistant', 'support', 'contact', 'settings',
   'about', 'features', 'solutions',
   'landlord-dashboard', 'tenant-dashboard', 'tenant-portal',
-  'seller-dashboard', 'organizer-dashboard'
+  'organizer-dashboard'
 ]);
 const appShellCached = fs.readFileSync(path.join(__dirname, 'app-shell.html'), 'utf8');
 function getAppShellMarkup() {
@@ -283,6 +283,17 @@ function getAppShellMarkup() {
     try { return fs.readFileSync(path.join(__dirname, 'app-shell.html'), 'utf8'); } catch (_) {}
   }
   return appShellCached;
+}
+const htmlPageCache = new Map();
+function readHtmlPageCached(filename) {
+  if (NODE_ENV === 'production' && htmlPageCache.has(filename)) {
+    return htmlPageCache.get(filename);
+  }
+  const content = fs.readFileSync(filename, 'utf8');
+  if (NODE_ENV === 'production') {
+    htmlPageCache.set(filename, content);
+  }
+  return content;
 }
 function sendHtmlPage(req, res, next) {
   const rawPath = req.path === '/' || req.path === '/home' ? 'website' : req.path.slice(1);
@@ -299,7 +310,7 @@ function sendHtmlPage(req, res, next) {
     return res.type('html').send(getAppShellMarkup());
   }
 
-  const html = fs.readFileSync(filename, 'utf8');
+  const html = readHtmlPageCached(filename);
   const hideMenuAll = new Set(['website', 'home', 'housing', 'products', 'services']).has(pageName);
   const embedPreStyle = isEmbed
     ? `<style id="bc-embed-pre">#bc-header,#bc-bottom-nav,#bc-more-overlay,#bc-more-drawer,#bc-notif-panel{display:none!important}html,body{padding:0!important;margin:0!important}${hideMenuAll ? 'aside.sidebar{display:none!important}' : '@media(min-width:901px){aside.sidebar{display:none!important}}'}@media(max-width:900px){.page-layout>.sidebar{display:none!important}}@media(min-width:901px){.page-layout>.main,.sidebar~main.main,.main-content{margin-left:0!important;width:100%!important;max-width:none!important}}</style>`
@@ -2293,12 +2304,67 @@ app.get('/api/admin/sellers', async (req, res) => {
       ]).toArray().catch(() => []);
       const totalWithdrawn = withdrawalAgg[0]?.total || 0;
       const currentBalance = Math.max(0, totalEarnings - totalWithdrawn);
-      return { ...s, productCount, totalEarnings, orderCount, totalWithdrawn, currentBalance };
+      const { password: _pw, reset_token: _rt, verification_token: _vt, two_factor_secret: _tfs, ...safeSeller } = s;
+      return {
+        ...safeSeller,
+        productCount,
+        totalEarnings,
+        orderCount,
+        totalWithdrawn,
+        currentBalance,
+        is_admin_seller: Boolean(resolveAdminRole(s)),
+        is_verified_business: isVerifiedBusinessSeller(s)
+      };
     }));
     return res.json({ success: true, sellers: enriched });
   } catch (error) {
     console.error('Admin sellers error:', error);
     res.status(500).json({ error: 'Server error' });
+  }
+});
+
+// PATCH /api/admin/sellers/:id/verified-business — grant or revoke Verified Business Seller badge
+app.patch('/api/admin/sellers/:id/verified-business', requireAuth, requireAdmin, requireAdminPermission('operations'), async (req, res) => {
+  try {
+    if (!db) return res.status(503).json({ error: 'Database not connected' });
+    const { id } = req.params;
+    let oid;
+    try { oid = new ObjectId(id); } catch (_) { return res.status(400).json({ error: 'Invalid seller ID' }); }
+
+    const seller = await db.collection('profiles').findOne({ _id: oid });
+    if (!seller) return res.status(404).json({ error: 'Seller not found' });
+
+    const requested = req.body && typeof req.body.verified === 'boolean'
+      ? req.body.verified
+      : !Boolean(seller.verified_business || seller.is_verified_business);
+
+    if (resolveAdminRole(seller) && !requested) {
+      return res.status(400).json({ error: 'Admin seller accounts always hold the Verified Business Seller badge.' });
+    }
+
+    const effectiveVerified = Boolean(resolveAdminRole(seller)) || requested;
+    await db.collection('profiles').updateOne(
+      { _id: oid },
+      { $set: { verified_business: requested, is_verified_business: requested, updated_at: new Date() } }
+    );
+    await db.collection('properties').updateMany(
+      { seller_id: String(oid) },
+      { $set: { seller_verified_business: effectiveVerified, updated_at: new Date() } }
+    );
+    _homepagePriorityCache.data = null;
+    _homepageCache.data = null;
+
+    return res.json({
+      success: true,
+      sellerId: String(oid),
+      is_verified_business: effectiveVerified,
+      message: effectiveVerified
+        ? 'Verified Business Seller badge granted.'
+        : 'Verified Business Seller badge revoked.'
+    });
+  } catch (error) {
+    console.error('Toggle verified business seller error:', error);
+    return res.status(500).json({ error: 'Failed to update seller badge' });
   }
 });
 
@@ -10831,6 +10897,7 @@ app.post('/api/seller/products', requireAuth, async (req, res) => {
     const basePrice = parseFloat(price) ||
       (normVariants.length ? Math.min(...normVariants.map(v => v.price || Infinity).filter(isFinite)) : 0);
 
+    const autoPublish = Boolean(isAdminSeller || isVerifiedBusiness);
     const product = {
       title:       title.trim(),
       description: (description || '').trim(),
@@ -10848,8 +10915,8 @@ app.post('/api/seller/products', requireAuth, async (req, res) => {
       seller_name: req.user.name || req.user.full_name || '',
       seller_email:req.user.email || '',
       seller_verified_business: isVerifiedBusiness,
-      status:      'pending',
-      active:      false,
+      status:      autoPublish ? 'active' : 'pending',
+      active:      autoPublish,
       rejection_reason: null,
       payment_amount: shouldCharge ? Number(paymentAmount || LISTING_FEE_KES) : 0,
       payment_order_id: paymentOrderId || null,
@@ -10859,6 +10926,10 @@ app.post('/api/seller/products', requireAuth, async (req, res) => {
     };
 
     const result = await db.collection('properties').insertOne(product);
+    if (autoPublish) {
+      _homepagePriorityCache.data = null;
+      _homepageCache.data = null;
+    }
 
     // Auto-assign seller role when a user submits their first listing
     try {
@@ -10868,49 +10939,70 @@ app.post('/api/seller/products', requireAuth, async (req, res) => {
       );
     } catch (_) {}
 
-    // Notify the seller and admins after the listing has been stored.
+    // Notify the seller (and admins only when approval is required).
     // Notification failures must never turn a successful submission into an error.
     try {
       const listingLabel = listingType === 'service' ? 'service' : listingType === 'housing' ? 'property' : 'product';
-      await db.collection('notifications').insertOne({
-        user_id: sellerId,
-        role: 'seller',
-        type: 'submission',
-        title: 'Listing Submitted for Approval',
-        message: `Your ${listingLabel} "${product.title}" has been submitted and is waiting for admin approval.`,
-        data: { item_id: result.insertedId.toString(), listing_type: listingType },
-        read: false,
-        created_at: now
-      });
+      if (autoPublish) {
+        await db.collection('notifications').insertOne({
+          user_id: sellerId,
+          role: 'seller',
+          type: 'published',
+          title: 'Listing Published Live',
+          message: `Your ${listingLabel} "${product.title}" is now live on BConnect.`,
+          data: { item_id: result.insertedId.toString(), listing_type: listingType },
+          read: false,
+          created_at: now
+        });
+      } else {
+        await db.collection('notifications').insertOne({
+          user_id: sellerId,
+          role: 'seller',
+          type: 'submission',
+          title: 'Listing Submitted for Approval',
+          message: `Your ${listingLabel} "${product.title}" has been submitted and is waiting for admin approval.`,
+          data: { item_id: result.insertedId.toString(), listing_type: listingType },
+          read: false,
+          created_at: now
+        });
 
-      await db.collection('notifications').insertOne({
-        role: 'admin',
-        type: 'submission',
-        title: 'New Listing Pending Approval',
-        message: `${req.user.name || req.user.full_name || req.user.email || 'A seller'} submitted a ${listingLabel}: "${product.title}".`,
-        data: { item_id: result.insertedId.toString(), listing_type: listingType, seller_id: sellerId },
-        read: false,
-        created_at: now
-      });
+        await db.collection('notifications').insertOne({
+          role: 'admin',
+          type: 'submission',
+          title: 'New Listing Pending Approval',
+          message: `${req.user.name || req.user.full_name || req.user.email || 'A seller'} submitted a ${listingLabel}: "${product.title}".`,
+          data: { item_id: result.insertedId.toString(), listing_type: listingType, seller_id: sellerId },
+          read: false,
+          created_at: now
+        });
+      }
     } catch (notificationError) {
       console.error('Listing submission notification error:', notificationError);
     }
 
-    const pushPayload = {
-      title: 'New Seller Submission',
-      body: `${req.user.name || req.user.full_name || req.user.email || 'A seller'} submitted "${product.title}" for approval.`,
-      url: '/admin.html',
-      tag: `seller-submission-${result.insertedId.toString()}`
-    };
     let pushResult = { sent: 0, removed: 0, skipped: true };
-    try {
-      pushResult = await sendWebPushToSellerAndAdmins(sellerId, pushPayload);
-      console.log('[PUSH] Seller submission delivery:', pushResult);
-    } catch (error) {
-      console.warn('[PUSH] Seller submission delivery error:', error.message);
+    if (!autoPublish) {
+      const pushPayload = {
+        title: 'New Seller Submission',
+        body: `${req.user.name || req.user.full_name || req.user.email || 'A seller'} submitted "${product.title}" for approval.`,
+        url: '/admin.html',
+        tag: `seller-submission-${result.insertedId.toString()}`
+      };
+      try {
+        pushResult = await sendWebPushToSellerAndAdmins(sellerId, pushPayload);
+        console.log('[PUSH] Seller submission delivery:', pushResult);
+      } catch (error) {
+        console.warn('[PUSH] Seller submission delivery error:', error.message);
+      }
     }
 
-    return res.status(201).json({ success: true, product: { ...product, _id: result.insertedId }, push: pushResult });
+    return res.status(201).json({
+      success: true,
+      autoPublished: autoPublish,
+      message: autoPublish ? 'Listing published live!' : 'Listing submitted for admin approval!',
+      product: { ...product, _id: result.insertedId },
+      push: pushResult
+    });
   } catch (err) {
     console.error('Seller add product error:', err);
     res.status(500).json({ error: 'Server error' });
@@ -10956,6 +11048,8 @@ app.put('/api/seller/products/:id', requireAuth, async (req, res) => {
     const basePrice = parseFloat(price) ||
       (normVariants.length ? Math.min(...normVariants.map(v => v.price || Infinity).filter(isFinite)) : existing.price || 0);
 
+    const isVerifiedBusiness = isVerifiedBusinessSeller(req.user);
+    const autoPublish = Boolean(resolveAdminRole(req.user)) || isVerifiedBusiness;
     const updates = {
       title:        (title || existing.title).trim(),
       description:  (description !== undefined ? description : existing.description || '').trim(),
@@ -10970,14 +11064,23 @@ app.put('/api/seller/products/:id', requireAuth, async (req, res) => {
       video_url:    video_url !== undefined ? (video_url || null) : (existing.video_url || null),
       variants:     normVariants,
       has_variants: normVariants.length > 0,
-      status:       'pending',
-      active:       false,
+      seller_verified_business: isVerifiedBusiness,
+      status:       autoPublish ? 'active' : 'pending',
+      active:       autoPublish,
       rejection_reason: null,
       updated_at:   new Date()
     };
 
     await db.collection('properties').updateOne({ _id: new ObjectId(id) }, { $set: updates });
-    return res.json({ success: true, message: 'Product updated and resubmitted for approval' });
+    if (autoPublish) {
+      _homepagePriorityCache.data = null;
+      _homepageCache.data = null;
+    }
+    return res.json({
+      success: true,
+      autoPublished: autoPublish,
+      message: autoPublish ? 'Listing updated and published live!' : 'Product updated and resubmitted for approval'
+    });
   } catch (err) {
     console.error('Seller edit product error:', err);
     res.status(500).json({ error: 'Server error' });

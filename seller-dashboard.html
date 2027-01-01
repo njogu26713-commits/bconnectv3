@@ -317,6 +317,10 @@ tbody tr:last-child td { border-bottom: none; }
 .add-product-wrap { max-width: 640px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 32px; }
 .add-product-title { font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 18px; font-weight: 700; margin-bottom: 24px; }
 .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+@media (max-width: 640px) {
+  .add-product-wrap { padding: 18px 14px; }
+  .form-row { grid-template-columns: 1fr; gap: 0; }
+}
 
 /* Gig creation form */
 .gig-wrap { max-width: 720px; }
@@ -1662,6 +1666,7 @@ async function loadProducts() {
   // Update quota banner & verified business seller badge
   const q = data.quota;
   if (q) {
+    window._bcCanAutoPublish = Boolean(q.isAdminUnlimited || q.isVerifiedBusiness);
     const sidebarBadge = document.getElementById('sidebarVerifiedBadge');
     if (sidebarBadge) sidebarBadge.style.display = q.isVerifiedBusiness ? 'block' : 'none';
     const banner = document.getElementById('listingQuotaBanner');
@@ -2087,7 +2092,12 @@ async function submitProduct() {
       return;
     }
 
-    showToast(editId ? 'Listing updated & resubmitted for review!' : 'Listing submitted for admin approval!', 'success');
+    showToast(
+      data.autoPublished
+        ? (editId ? 'Listing updated and published live!' : 'Listing published live!')
+        : (editId ? 'Listing updated & resubmitted for review!' : 'Listing submitted for admin approval!'),
+      'success'
+    );
     if (!editId) { updateLocalRole('seller'); }
     resetForm();
     await loadProducts();
@@ -2422,7 +2432,7 @@ function switchSection(name, navEl) {
   const titles = {
     overview: ['Dashboard', "Here's what's happening with your store."],
     products: ['My Listings', 'Manage your products, services & rentals'],
-    'add-product': ['Add Listing', 'Submit a new listing for admin review'],
+    'add-product': ['Add Listing', window._bcCanAutoPublish ? 'Publish a new listing directly to the marketplace' : 'Submit a new listing for admin review'],
     'add-service': ['Add Service', 'Offer a service — set packages, price & delivery time'],
     orders: ['My Orders', 'Track orders for your listings'],
     settings: ['Settings', 'Manage your account and profile']
@@ -2620,7 +2630,12 @@ async function submitService() {
       return;
     }
 
-    showToast('<span class="ui-icon ui-icon-success" aria-hidden="true"></span> Service added! Pending admin approval.', 'success');
+    showToast(
+      data.autoPublished
+        ? '<span class="ui-icon ui-icon-success" aria-hidden="true"></span> Service published live!'
+        : '<span class="ui-icon ui-icon-success" aria-hidden="true"></span> Service added! Pending admin approval.',
+      'success'
+    );
     resetServiceForm();
     setTimeout(() => switchSection('products', document.querySelector('[data-section=products]')), 1800);
   } catch (err) {
