@@ -279,7 +279,13 @@
       wrap.querySelector('#bc-pw-drop').classList.toggle('open');
     });
     wrap.querySelector('#bc-pw-edit').addEventListener('click', function() {
-      window.location.href = '/settings';
+      var d = wrap.querySelector('#bc-pw-drop');
+      if (d) d.classList.remove('open');
+      if (typeof window.__bcShellNavigate === 'function') {
+        window.__bcShellNavigate('/settings');
+      } else {
+        window.location.href = '/settings';
+      }
     });
     wrap.querySelector('#bc-pw-out').addEventListener('click', function () {
       if (confirm('Sign out of BConnect?')) {

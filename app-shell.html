@@ -107,12 +107,15 @@
       'landlord-dashboard': 1, 'tenant-dashboard': 1, 'tenant-portal': 1,
       'seller-dashboard': 1, 'organizer-dashboard': 1
     };
-    var MAX_CACHED_FRAMES = 6;
+    var MAX_CACHED_FRAMES = 14;
     var viewport = document.getElementById('bc-shell-viewport');
     var loader = document.getElementById('bc-shell-loader');
     var loaderTimer = null;
     var framePool = new Map(); // key -> { iframe, page, key, cleanUrl, loaded, title }
     var activeKey = null;
+    var pendingKey = null;
+    var pendingRevealTimer = null;
+    var idleWarmStarted = false;
 
     function startLoader() {
       clearTimeout(loaderTimer);
@@ -177,7 +180,10 @@
           document.body.classList.remove('bc-payrent-page');
         }
         header.querySelectorAll('nav.bc-nav a').forEach(function (a) {
-          var href = (a.getAttribute('href') || '').split('?')[0].split('#')[0].replace(/^\//, '').replace(/\.html$/, '').toLowerCase();
+          var rawHref = (a.getAttribute('href') || '').trim();
+          var label = (a.textContent || '').trim().toLowerCase();
+          var href = rawHref.split('?')[0].split('#')[0].replace(/^\//, '').replace(/\.html$/, '').toLowerCase();
+          if (rawHref === '#' && label === 'landlord') href = 'landlord-dashboard';
           if (!href || href === 'home') href = 'website';
           var isMatch = href === page ||
             (page === 'product' && href === 'products') ||
@@ -230,7 +236,7 @@
       framePool.set(key, entry);
       while (framePool.size > MAX_CACHED_FRAMES) {
         var oldestKey = framePool.keys().next().value;
-        if (oldestKey === activeKey) break;
+        if (oldestKey === activeKey || oldestKey === pendingKey) break;
         var oldest = framePool.get(oldestKey);
         if (oldest && oldest.iframe && oldest.iframe.parentNode) {
           oldest.iframe.parentNode.removeChild(oldest.iframe);
@@ -239,16 +245,21 @@
       }
     }
 
-    function activateEntry(entry, opts) {
-      opts = opts || {};
+    function revealEntry(entry) {
+      clearTimeout(pendingRevealTimer);
+      pendingKey = null;
       framePool.forEach(function (item) {
         item.iframe.classList.toggle('active', item.key === entry.key);
       });
       activeKey = entry.key;
       touchLru(entry.key);
-      syncActiveNav(entry.page);
-
       if (entry.title) document.title = entry.title;
+      finishLoader();
+    }
+
+    function activateEntry(entry, opts) {
+      opts = opts || {};
+      syncActiveNav(entry.page);
 
       if (!opts.fromPopstate) {
         var current = window.location.pathname + window.location.search + window.location.hash;
@@ -261,8 +272,94 @@
         }
       }
 
-      if (entry.loaded) finishLoader();
-      else startLoader();
+      // Already loaded (or initial route): show immediately with zero blank flash
+      if (entry.loaded || !activeKey) {
+        revealEntry(entry);
+        return;
+      }
+
+      // Keep the previous screen visible until the new view finishes loading
+      pendingKey = entry.key;
+      startLoader();
+      clearTimeout(pendingRevealTimer);
+      pendingRevealTimer = setTimeout(function () {
+        if (pendingKey === entry.key) revealEntry(entry);
+      }, 3500);
+    }
+
+    function createFrameEntry(route) {
+      var iframe = document.createElement('iframe');
+      iframe.className = 'bc-shell-frame';
+      iframe.src = route.frameUrl;
+      iframe.setAttribute('data-bc-key', route.key);
+      iframe.setAttribute('title', 'BConnect — ' + route.page);
+      iframe.setAttribute('allow', 'geolocation; clipboard-write; payment');
+
+      var entry = {
+        iframe: iframe,
+        page: route.page,
+        key: route.key,
+        cleanUrl: route.cleanUrl,
+        loaded: false,
+        title: ''
+      };
+
+      iframe.addEventListener('load', function () {
+        entry.loaded = true;
+        try {
+          var docTitle = iframe.contentDocument && iframe.contentDocument.title;
+          if (docTitle) entry.title = docTitle;
+        } catch (_) {}
+        if (pendingKey === entry.key) {
+          revealEntry(entry);
+        } else if (activeKey === entry.key) {
+          if (entry.title) document.title = entry.title;
+          finishLoader();
+        }
+        startIdlePrewarm();
+      });
+
+      framePool.set(route.key, entry);
+      viewport.appendChild(iframe);
+      touchLru(route.key);
+      return entry;
+    }
+
+    function warmRoute(rawUrl) {
+      var conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+      if (conn && (conn.saveData || /2g/.test(conn.effectiveType || ''))) return;
+      var route = parseRoute(rawUrl);
+      if (!route || route.external || route.standalone) return;
+      if (framePool.has(route.key)) return;
+      createFrameEntry(route);
+    }
+
+    function startIdlePrewarm() {
+      if (idleWarmStarted) return;
+      idleWarmStarted = true;
+      var conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+      if (conn && (conn.saveData || /2g/.test(conn.effectiveType || ''))) return;
+      var queue = ['/products', '/services', '/housing', '/events', '/orders', '/settings'];
+      try {
+        var hasToken = !!(localStorage.getItem('token') || localStorage.getItem('authToken') || localStorage.getItem('auth_token') || localStorage.getItem('landlordToken') || localStorage.getItem('tenantToken'));
+        if (hasToken) {
+          queue.push('/seller-dashboard', '/tenant-dashboard');
+          var su = JSON.parse(localStorage.getItem('user') || '{}');
+          if (localStorage.getItem('landlordToken') || ['landlord', 'admin'].indexOf(String(su.role || '').toLowerCase()) !== -1) {
+            queue.push('/landlord-dashboard');
+          }
+        }
+      } catch (_) {}
+      var schedule = window.requestIdleCallback
+        ? function (fn) { window.requestIdleCallback(fn, { timeout: 2500 }); }
+        : function (fn) { setTimeout(fn, 450); };
+      function next() {
+        if (!queue.length) return;
+        var path = queue.shift();
+        warmRoute(path);
+        setTimeout(function () { schedule(next); }, 550);
+      }
+      setTimeout(function () { schedule(next); }, 900);
     }
 
     function navigate(rawUrl, opts) {
@@ -275,7 +372,7 @@
       }
 
       // Clicking the active tab scrolls smoothly to the top
-      if (route.key === activeKey && !opts.forceReload && !opts.fromPopstate) {
+      if (route.key === activeKey && !pendingKey && !opts.forceReload && !opts.fromPopstate) {
         var cur = framePool.get(activeKey);
         if (cur && cur.iframe && cur.iframe.contentWindow) {
           if (route.hash) {
@@ -302,40 +399,33 @@
         framePool.delete(route.key);
       }
 
-      var iframe = document.createElement('iframe');
-      iframe.className = 'bc-shell-frame';
-      iframe.src = route.frameUrl;
-      iframe.setAttribute('data-bc-key', route.key);
-      iframe.setAttribute('title', 'BConnect — ' + route.page);
-      iframe.setAttribute('allow', 'geolocation; clipboard-write; payment');
-
-      var entry = {
-        iframe: iframe,
-        page: route.page,
-        key: route.key,
-        cleanUrl: route.cleanUrl,
-        loaded: false,
-        title: ''
-      };
-
-      iframe.addEventListener('load', function () {
-        entry.loaded = true;
-        try {
-          var docTitle = iframe.contentDocument && iframe.contentDocument.title;
-          if (docTitle) entry.title = docTitle;
-        } catch (_) {}
-        if (activeKey === entry.key) {
-          if (entry.title) document.title = entry.title;
-          finishLoader();
-        }
-      });
-
-      framePool.set(route.key, entry);
-      viewport.appendChild(iframe);
+      var entry = createFrameEntry(route);
       activateEntry(entry, opts);
     }
 
     window.__bcShellNavigate = navigate;
+
+    // Hover / touch pre-warming so pages start loading before the click completes
+    var hoverTimer = null;
+    function getNavTargetFromEvent(target) {
+      var a = target && target.closest ? target.closest('a[href]') : null;
+      if (!a || a.hasAttribute('download') || (a.target && a.target !== '_self')) return null;
+      var raw = (a.getAttribute('href') || '').trim();
+      if (raw === '#' && (a.textContent || '').trim().toLowerCase() === 'landlord') {
+        return '/landlord-dashboard';
+      }
+      if (!raw || raw.charAt(0) === '#' || /^(mailto:|tel:|javascript:)/i.test(raw)) return null;
+      return raw;
+    }
+    document.addEventListener('pointerover', function (e) {
+      var target = getNavTargetFromEvent(e.target);
+      if (!target) return;
+      clearTimeout(hoverTimer);
+      hoverTimer = setTimeout(function () { warmRoute(target); }, 90);
+    }, { passive: true, capture: true });
+    document.addEventListener('pointerout', function () {
+      clearTimeout(hoverTimer);
+    }, { passive: true, capture: true });
 
     // Intercept clicks inside shell chrome (sidebar, top bar, bottom nav, more drawer, profile menu)
     document.addEventListener('click', function (e) {
@@ -368,7 +458,6 @@
         var r = parseRoute(e.data.url);
         if (!r || r.external || r.standalone) return;
         if (e.data.title) fromEntry.title = e.data.title;
-        // If frame navigated internally to another page (e.g. programmatic window.location.href)
         if (r.key !== fromEntry.key) {
           var oldKey = fromEntry.key;
           framePool.delete(oldKey);

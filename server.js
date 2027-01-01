@@ -300,7 +300,11 @@ function sendHtmlPage(req, res, next) {
   }
 
   const html = fs.readFileSync(filename, 'utf8');
-  const withPwa = html.replace(/<\/head>/i, `${pwaHeadMarkup}\n</head>`);
+  const hideMenuAll = new Set(['website', 'home', 'housing', 'products', 'services']).has(pageName);
+  const embedPreStyle = isEmbed
+    ? `<style id="bc-embed-pre">#bc-header,#bc-bottom-nav,#bc-more-overlay,#bc-more-drawer,#bc-notif-panel{display:none!important}html,body{padding:0!important;margin:0!important}${hideMenuAll ? 'aside.sidebar{display:none!important}' : '@media(min-width:901px){aside.sidebar{display:none!important}}'}@media(max-width:900px){.page-layout>.sidebar{display:none!important}}@media(min-width:901px){.page-layout>.main,.sidebar~main.main,.main-content{margin-left:0!important;width:100%!important;max-width:none!important}}</style>`
+    : '';
+  const withPwa = html.replace(/<\/head>/i, `${pwaHeadMarkup}\n${embedPreStyle}\n</head>`);
   const withHeader = (isEmbed || CUSTOM_SHELL_PAGES.has(rawPath))
     ? withPwa
     : withPwa.replace(/<body(\s[^>]*)?>/i, match => `${match}\n${sharedHeaderMarkup}`);
@@ -3506,6 +3510,23 @@ app.put('/api/profile', verifyToken, async (req, res) => {
     }
     if (avatar_url !== undefined && typeof avatar_url !== 'string') {
       return res.status(400).json({ error: 'Avatar URL must be a string' });
+    }
+    if (avatar_url !== undefined) {
+      const trimmedAvatar = avatar_url.trim();
+      const isSafeAvatar =
+        trimmedAvatar === '' ||
+        /^\/api\/files\/[a-f0-9]{24}$/i.test(trimmedAvatar) ||
+        (() => {
+          try {
+            const parsed = new URL(trimmedAvatar);
+            return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+          } catch (_) {
+            return false;
+          }
+        })();
+      if (!isSafeAvatar) {
+        return res.status(400).json({ error: 'Invalid avatar URL' });
+      }
     }
 
     const updates = { updated_at: new Date() };
@@ -11408,6 +11429,137 @@ app.post('/api/upload/listing-image', requireAuth, listingUpload.single('image')
     res.json({ success: true, url: `/api/files/${mainId}`, thumbUrl: `/api/files/${thumbId}` });
   } catch (e) {
     res.status(500).json({ success: false, error: e.message });
+  }
+});
+
+// ============ VERIFIED AVATAR UPLOAD ============
+const ALLOWED_AVATAR_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const ALLOWED_AVATAR_EXTS  = new Set(['.jpg', '.jpeg', '.png', '.webp']);
+const MAX_AVATAR_BYTES     = 3 * 1024 * 1024; // 3 MB
+
+function detectRasterImageMagic(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 12) return null;
+  // JPEG: FF D8 FF
+  if (buf[0] === 0xFF && buf[1] === 0xD8 && buf[2] === 0xFF) return 'jpeg';
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (
+    buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4E && buf[3] === 0x47 &&
+    buf[4] === 0x0D && buf[5] === 0x0A && buf[6] === 0x1A && buf[7] === 0x0A
+  ) return 'png';
+  // WebP: RIFF....WEBP
+  if (
+    buf.toString('ascii', 0, 4) === 'RIFF' &&
+    buf.toString('ascii', 8, 12) === 'WEBP'
+  ) return 'webp';
+  return null;
+}
+
+const avatarUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_AVATAR_BYTES, files: 1, fields: 5 },
+  fileFilter: (req, file, cb) => {
+    const ext = path.extname(String(file.originalname || '')).toLowerCase();
+    const mime = String(file.mimetype || '').toLowerCase();
+    if (!ALLOWED_AVATAR_MIMES.has(mime) || !ALLOWED_AVATAR_EXTS.has(ext)) {
+      const err = new Error('Only JPG, PNG, and WebP images are allowed.');
+      err.statusCode = 400;
+      return cb(err);
+    }
+    cb(null, true);
+  }
+});
+
+app.post('/api/upload/avatar', verifyToken, (req, res, next) => {
+  avatarUpload.single('avatar')(req, res, (err) => {
+    if (err) {
+      if (err.code === 'LIMIT_FILE_SIZE') {
+        return res.status(413).json({ success: false, error: 'Image is too large. Maximum size is 3 MB.' });
+      }
+      return res.status(err.statusCode || 400).json({ success: false, error: err.message || 'Invalid image upload.' });
+    }
+    next();
+  });
+}, async (req, res) => {
+  try {
+    if (!req.file || !Buffer.isBuffer(req.file.buffer) || req.file.buffer.length === 0) {
+      return res.status(400).json({ success: false, error: 'Please select an image file.' });
+    }
+
+    // Verify actual file signature (magic bytes), never trusting client MIME/extension
+    const detectedFormat = detectRasterImageMagic(req.file.buffer);
+    if (!detectedFormat) {
+      return res.status(400).json({ success: false, error: 'Uploaded file is not a valid JPG, PNG, or WebP image.' });
+    }
+
+    // Fully decode and validate real image metadata with pixel limit to block malformed/bomb files
+    let cleanBuf;
+    try {
+      const pipeline = sharp(req.file.buffer, { failOn: 'error', limitInputPixels: 25000000 });
+      const meta = await pipeline.metadata();
+      if (!meta || !['jpeg', 'png', 'webp'].includes(meta.format)) {
+        return res.status(400).json({ success: false, error: 'Unsupported or corrupted image format.' });
+      }
+      if (!meta.width || !meta.height || meta.width > 8000 || meta.height > 8000) {
+        return res.status(400).json({ success: false, error: 'Image dimensions are invalid or too large (max 8000px).' });
+      }
+      // Re-encode to fresh 400x400 JPEG, stripping EXIF/GPS metadata and any embedded payloads
+      cleanBuf = await pipeline
+        .rotate()
+        .resize({ width: 400, height: 400, fit: 'cover', position: 'attention' })
+        .jpeg({ quality: 84, mozjpeg: true })
+        .toBuffer();
+    } catch (_) {
+      return res.status(400).json({ success: false, error: 'The file could not be verified as a valid image.' });
+    }
+
+    let avatarUrl = null;
+    if (CLOUDINARY_ENABLED) {
+      const uploaded = await uploadToCloudinary(cleanBuf, {
+        resource_type: 'image',
+        format: 'jpg',
+        folder: 'bconnect/avatars'
+      });
+      avatarUrl = uploaded.secure_url;
+    } else {
+      if (!db) {
+        return res.status(503).json({ success: false, error: 'Storage is currently unavailable. Please try again shortly.' });
+      }
+      const bucket = new GridFSBucket(db, { bucketName: 'uploads' });
+      const safeName = 'avatar-' + crypto.randomBytes(12).toString('hex') + '.jpg';
+      const up = bucket.openUploadStream(safeName, {
+        contentType: 'image/jpeg',
+        metadata: { public: true, ownerId: String(req.userId), kind: 'avatar' }
+      });
+      await new Promise((resolve, reject) => Readable.from(cleanBuf).pipe(up).on('finish', resolve).on('error', reject));
+      avatarUrl = `/api/files/${up.id.toString()}`;
+    }
+
+    // Persist directly on the authenticated user's own profile (when DB is connected)
+    let safeProfile = null;
+    if (db) {
+      let lookupId;
+      try { lookupId = new ObjectId(req.userId); } catch (_) { lookupId = req.userId; }
+      const inProfiles = await db.collection('profiles').findOne({ _id: lookupId }, { projection: { _id: 1 } });
+      if (inProfiles) {
+        await db.collection('profiles').updateOne({ _id: lookupId }, { $set: { avatar_url: avatarUrl, updated_at: new Date() } });
+      } else {
+        await db.collection('tenants').updateOne({ _id: lookupId }, { $set: { avatar_url: avatarUrl, updatedAt: new Date() } });
+      }
+      let rawProfile = await db.collection('profiles').findOne({ _id: lookupId });
+      if (!rawProfile) {
+        const t = await db.collection('tenants').findOne({ _id: lookupId }, { projection: { password: 0 } });
+        if (t) rawProfile = { _id: t._id, name: t.fullName || '', full_name: t.fullName || '', email: t.email || '', phone: t.phone || '', avatar_url: t.avatar_url || null, role: 'tenant' };
+      }
+      if (rawProfile) {
+        const { password: _pw, ...rest } = rawProfile;
+        safeProfile = { ...rest, name: rest.name || rest.full_name || '' };
+      }
+    }
+
+    return res.json({ success: true, avatar_url: avatarUrl, profile: safeProfile });
+  } catch (e) {
+    console.error('Avatar upload failed:', e);
+    return res.status(500).json({ success: false, error: 'Failed to save avatar image. Please try again.' });
   }
 });
 

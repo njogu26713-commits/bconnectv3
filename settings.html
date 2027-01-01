@@ -172,8 +172,32 @@
       color: var(--white);
       flex-shrink: 0;
     }
-    .avatar-info { flex: 1; }
+    .avatar-info { flex: 1; min-width: 0; }
     .avatar-info p { font-size: .85rem; color: var(--gray-500); margin-top: 3px; }
+    .avatar-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      margin-top: 10px;
+    }
+    .avatar-upload-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 8px 14px;
+      border-radius: 8px;
+      border: 1.5px solid var(--gray-200);
+      background: var(--white);
+      color: var(--gray-700);
+      font-size: .83rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: border-color .15s, background .15s, color .15s;
+    }
+    .avatar-upload-btn:hover { border-color: var(--primary); color: var(--primary); background: #eff6ff; }
+    .avatar-upload-btn.loading { opacity: .65; pointer-events: none; }
+    .avatar-upload-note { font-size: .78rem; color: var(--gray-500); }
     .btn {
       padding: 10px 22px;
       border-radius: 10px;
@@ -375,6 +399,14 @@
           <strong id="displayName" style="font-size:.95rem">Loading...</strong>
           <p id="displayEmail" style="font-size:.82rem;color:#6b7280;margin-top:2px"></p>
           <p>Your avatar is shown across the platform.</p>
+          <div class="avatar-controls">
+            <label for="profileAvatarFile" class="avatar-upload-btn" id="avatarUploadBtn">
+              <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              <span id="avatarUploadLabel">Choose Photo</span>
+            </label>
+            <input type="file" id="profileAvatarFile" accept="image/jpeg,image/png,image/webp" hidden>
+            <span class="avatar-upload-note" id="avatarUploadNote">JPG, PNG, or WebP · Max 3 MB</span>
+          </div>
         </div>
       </div>
       <form id="profileForm" autocomplete="off">
@@ -395,10 +427,6 @@
             <label>Location</label>
             <input type="text" id="profileLocation" placeholder="e.g. Nairobi, Kenya">
           </div>
-        </div>
-        <div class="form-group" style="margin-top:16px">
-          <label>Avatar URL</label>
-          <input type="url" id="profileAvatar" placeholder="https://example.com/photo.jpg">
         </div>
         <div class="form-actions">
           <button type="submit" class="btn btn-primary" id="saveProfileBtn">
@@ -601,16 +629,83 @@
     setTimeout(function() { el.className = 'alert'; }, 4000);
   }
 
+  var currentProfile = {};
+  var previewObjectUrl = null;
+
+  function isSafeAvatarUrl(url) {
+    if (!url || typeof url !== 'string') return false;
+    var trimmed = url.trim();
+    if (/^\/api\/files\/[a-f0-9]{24}$/i.test(trimmed)) return true;
+    try {
+      var u = new URL(trimmed, window.location.origin);
+      return u.protocol === 'https:' || u.protocol === 'http:' || (u.protocol === 'blob:' && u.origin === window.location.origin);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function renderInitialsAvatar(name) {
+    var el = document.getElementById('avatarDisplay');
+    if (!el) return;
+    var initials = (name || 'U').trim().split(/\s+/).map(function(w) { return w[0] || ''; }).join('').slice(0, 2).toUpperCase() || 'U';
+    var ph = document.createElement('div');
+    ph.id = 'avatarDisplay';
+    ph.className = 'avatar-placeholder';
+    ph.textContent = initials;
+    el.replaceWith(ph);
+  }
+
   function updateAvatarDisplay(profile) {
     var el = document.getElementById('avatarDisplay');
-    if (profile.avatar_url) {
-      el.outerHTML = '<img id="avatarDisplay" class="avatar-preview" src="' + profile.avatar_url + '" onerror="this.style.display=\'none\'" alt="avatar">';
+    var name = profile.name || profile.full_name || 'User';
+    if (el && isSafeAvatarUrl(profile.avatar_url)) {
+      var img = document.createElement('img');
+      img.id = 'avatarDisplay';
+      img.className = 'avatar-preview';
+      img.alt = 'avatar';
+      img.src = profile.avatar_url;
+      img.addEventListener('error', function() { renderInitialsAvatar(name); });
+      el.replaceWith(img);
     } else {
-      var initials = (profile.name || profile.full_name || 'U').split(' ').map(function(w) { return w[0]; }).join('').slice(0,2).toUpperCase();
-      el.textContent = initials;
+      renderInitialsAvatar(name);
     }
-    document.getElementById('displayName').textContent = profile.name || 'User';
+    document.getElementById('displayName').textContent = name;
     document.getElementById('displayEmail').textContent = profile.email || '';
+  }
+
+  function syncProfileStorage(p) {
+    try {
+      var existing = {};
+      try { existing = JSON.parse(localStorage.getItem('user') || '{}'); } catch(_) {}
+      var updated = Object.assign({}, existing, {
+        name:       p.name       || existing.name,
+        email:      p.email      || existing.email,
+        phone:      p.phone      || existing.phone,
+        avatar_url: p.avatar_url !== undefined ? p.avatar_url : existing.avatar_url,
+        role:       p.role       || existing.role
+      });
+      localStorage.setItem('user', JSON.stringify(updated));
+      localStorage.setItem('userProfile', JSON.stringify({
+        name:  updated.name,
+        email: updated.email,
+        role:  updated.role || ''
+      }));
+      if (p.name) {
+        localStorage.setItem('tenantName',   p.name);
+        localStorage.setItem('landlordName', p.name);
+      }
+      var td = {};
+      try { td = JSON.parse(localStorage.getItem('tenant_data') || '{}'); } catch(_) {}
+      td.fullName = p.name || td.fullName;
+      td.email    = p.email || td.email;
+      localStorage.setItem('tenant_data', JSON.stringify(td));
+      if (window.bConnectRefreshAvatar) window.bConnectRefreshAvatar();
+      try {
+        if (window.parent && window.parent !== window && window.parent.bConnectRefreshAvatar) {
+          window.parent.bConnectRefreshAvatar();
+        }
+      } catch(_) {}
+    } catch(_) {}
   }
 
   fetch('/api/profile', { headers: headers })
@@ -622,11 +717,11 @@
       if (!data.profile) return;
       var p = data.profile;
       p.name = p.name || p.full_name || '';
+      currentProfile = p;
       document.getElementById('profileName').value = p.name;
       document.getElementById('profileEmail').value = p.email || '';
       document.getElementById('profilePhone').value = p.phone || '';
       document.getElementById('profileLocation').value = p.location || '';
-      document.getElementById('profileAvatar').value = p.avatar_url || '';
       updateAvatarDisplay(p);
 
       var prefs = p.notification_prefs || {};
@@ -641,6 +736,77 @@
       document.getElementById('settingsContent').style.display = 'block';
     });
 
+  document.getElementById('profileAvatarFile').addEventListener('change', function() {
+    var input = this;
+    var file = input.files && input.files[0];
+    if (!file) return;
+
+    var allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
+    if (allowedTypes.indexOf(file.type) === -1) {
+      showAlert('profileAlert', 'error', 'Please select a JPG, PNG, or WebP image.');
+      input.value = '';
+      return;
+    }
+    if (file.size > 3 * 1024 * 1024) {
+      showAlert('profileAlert', 'error', 'Image is too large. Maximum size is 3 MB.');
+      input.value = '';
+      return;
+    }
+
+    var btn = document.getElementById('avatarUploadBtn');
+    var label = document.getElementById('avatarUploadLabel');
+    var note = document.getElementById('avatarUploadNote');
+    btn.classList.add('loading');
+    label.textContent = 'Uploading...';
+    note.textContent = 'Verifying image...';
+
+    if (previewObjectUrl) {
+      URL.revokeObjectURL(previewObjectUrl);
+      previewObjectUrl = null;
+    }
+    previewObjectUrl = URL.createObjectURL(file);
+    updateAvatarDisplay(Object.assign({}, currentProfile, { avatar_url: previewObjectUrl }));
+
+    var fd = new FormData();
+    fd.append('avatar', file);
+
+    fetch('/api/upload/avatar', {
+      method: 'POST',
+      headers: { 'Authorization': 'Bearer ' + token },
+      body: fd
+    })
+      .then(function(r) { return r.json().then(function(d) { return { ok: r.ok, data: d }; }); })
+      .then(function(res) {
+        if (res.ok && res.data && res.data.success) {
+          var nextProfile = res.data.profile || Object.assign({}, currentProfile, { avatar_url: res.data.avatar_url });
+          nextProfile.avatar_url = res.data.avatar_url || nextProfile.avatar_url;
+          currentProfile = nextProfile;
+          updateAvatarDisplay(currentProfile);
+          syncProfileStorage(currentProfile);
+          showAlert('profileAlert', 'success', 'Avatar updated!');
+          note.textContent = 'JPG, PNG, or WebP · Max 3 MB';
+        } else {
+          updateAvatarDisplay(currentProfile);
+          showAlert('profileAlert', 'error', (res.data && res.data.error) || 'Failed to upload avatar.');
+          note.textContent = 'JPG, PNG, or WebP · Max 3 MB';
+        }
+      })
+      .catch(function() {
+        updateAvatarDisplay(currentProfile);
+        showAlert('profileAlert', 'error', 'Upload failed. Please try again.');
+        note.textContent = 'JPG, PNG, or WebP · Max 3 MB';
+      })
+      .finally(function() {
+        btn.classList.remove('loading');
+        label.textContent = 'Choose Photo';
+        input.value = '';
+        if (previewObjectUrl) {
+          URL.revokeObjectURL(previewObjectUrl);
+          previewObjectUrl = null;
+        }
+      });
+  });
+
   document.getElementById('profileForm').addEventListener('submit', function(e) {
     e.preventDefault();
     var btn = document.getElementById('saveProfileBtn');
@@ -650,8 +816,7 @@
     var body = {
       name: document.getElementById('profileName').value,
       phone: document.getElementById('profilePhone').value,
-      location: document.getElementById('profileLocation').value,
-      avatar_url: document.getElementById('profileAvatar').value
+      location: document.getElementById('profileLocation').value
     };
 
     fetch('/api/profile', { method: 'PUT', headers: headers, body: JSON.stringify(body) })
@@ -660,39 +825,9 @@
         if (data.success) {
           showAlert('profileAlert', 'success', 'Profile updated successfully!');
           if (data.profile) {
-            updateAvatarDisplay(data.profile);
-            // Sync updated profile to localStorage so all pages pick it up without re-login
-            var p = data.profile;
-            try {
-              var existing = {};
-              try { existing = JSON.parse(localStorage.getItem('user') || '{}'); } catch(_) {}
-              var updated = Object.assign({}, existing, {
-                name:       p.name       || existing.name,
-                email:      p.email      || existing.email,
-                phone:      p.phone      || existing.phone,
-                avatar_url: p.avatar_url !== undefined ? p.avatar_url : existing.avatar_url,
-                role:       p.role       || existing.role
-              });
-              localStorage.setItem('user', JSON.stringify(updated));
-              localStorage.setItem('userProfile', JSON.stringify({
-                name:  updated.name,
-                email: updated.email,
-                role:  updated.role || ''
-              }));
-              // Sync name used by tenant & landlord pages
-              if (p.name) {
-                localStorage.setItem('tenantName',   p.name);
-                localStorage.setItem('landlordName', p.name);
-              }
-              // Sync tenant_data used by tenant-dashboard
-              var td = {};
-              try { td = JSON.parse(localStorage.getItem('tenant_data') || '{}'); } catch(_) {}
-              td.fullName = p.name || td.fullName;
-              td.email    = p.email || td.email;
-              localStorage.setItem('tenant_data', JSON.stringify(td));
-              // Refresh shared-header avatar if loaded
-              if (window.bConnectRefreshAvatar) window.bConnectRefreshAvatar();
-            } catch(_) {}
+            currentProfile = Object.assign({}, currentProfile, data.profile);
+            updateAvatarDisplay(currentProfile);
+            syncProfileStorage(currentProfile);
           }
         } else {
           showAlert('profileAlert', 'error', data.error || 'Failed to save profile.');

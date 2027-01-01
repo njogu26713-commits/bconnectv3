@@ -20,8 +20,22 @@
     s.textContent =
       'header:not(#bc-header){visibility:hidden!important;opacity:0!important}' +
       'nav:not(#bc-bottom-nav):not(.mob-nav-bar):not(.mob-nav):not(.sidebar-nav):not(#bc-header nav){visibility:hidden!important;opacity:0!important}' +
+      (IS_SHELL_EMBED ? '@media(min-width:901px){aside.sidebar{display:none!important}.page-layout>.main,.sidebar~main.main,.main-content{margin-left:0!important;width:100%!important;max-width:none!important}}' : '') +
       (hasCachedToken ? '#bc-auth-btns{display:none!important}' : '');
     (document.head || document.documentElement).appendChild(s);
+    if (IS_SHELL_EMBED) {
+      var es = document.createElement('style');
+      es.id = 'bc-embed-pre-sync';
+      var ep = (window.location.pathname || '').replace(/\/+$/, '').split('/').pop().toLowerCase().replace(/\.html$/, '');
+      if (!ep || ep === 'home') ep = 'website';
+      var hideAll = ['website', 'home', 'housing', 'products', 'services'].indexOf(ep) !== -1;
+      es.textContent =
+        '#bc-header,#bc-bottom-nav,#bc-more-overlay,#bc-more-drawer,#bc-notif-panel{display:none!important}' +
+        'html,body{padding:0!important;margin:0!important;background:#f8fafc}' +
+        (hideAll ? 'aside.sidebar{display:none!important}' : '@media(min-width:901px){aside.sidebar{display:none!important}}') +
+        '@media(max-width:900px){.page-layout>.sidebar{display:none!important}}';
+      (document.head || document.documentElement).appendChild(es);
+    }
   })();
 
   var NAV_LINKS = [
@@ -333,10 +347,11 @@
           a.addEventListener('click', function(e) {
             e.preventDefault();
             var lt = localStorage.getItem('landlordToken');
-            if (lt || canAccessLandlord) {
-              window.location.href = 'landlord-dashboard';
+            var dest = (lt || canAccessLandlord) ? 'landlord-dashboard' : 'login';
+            if (typeof window.__bcShellNavigate === 'function') {
+              window.__bcShellNavigate(dest);
             } else {
-              window.location.href = 'login';
+              window.location.href = dest;
             }
           });
         }
@@ -418,7 +433,13 @@
         settingsBtn.setAttribute('style', 'background:transparent;border:0;cursor:pointer;color:#475569;padding:6px;border-radius:10px;display:flex;align-items:center;transition:background .15s,color .15s');
         settingsBtn.addEventListener('mouseenter', function() { this.style.background = '#f1f5f9'; this.style.color = '#1e293b'; });
         settingsBtn.addEventListener('mouseleave', function() { this.style.background = 'transparent'; this.style.color = '#475569'; });
-        settingsBtn.addEventListener('click', function() { window.location.href = '/settings'; });
+        settingsBtn.addEventListener('click', function() {
+          if (typeof window.__bcShellNavigate === 'function') {
+            window.__bcShellNavigate('/settings');
+          } else {
+            window.location.href = '/settings';
+          }
+        });
         rightGroup.appendChild(settingsBtn);
       }
 
@@ -1375,9 +1396,8 @@
       '.page-layout>.main,.sidebar~main.main,.main-content{margin-left:0!important;width:100%!important;max-width:none!important}' +
       (hideDupSidebar ? 'aside.sidebar{display:none!important}' : '') +
       '@media(min-width:901px){' +
-      'aside.sidebar{top:0!important;left:0!important;height:100vh!important}' +
-      (hideDupSidebar ? '' : 'body:not(.bc-tabbed) aside.sidebar~main.main,body:not(.bc-tabbed) .page-layout>.main{margin-left:240px!important;width:calc(100% - 240px)!important;max-width:none!important}') +
-      'body.bc-tabbed .page-layout>.main,body.bc-tabbed aside.sidebar~main.main,body.bc-tabbed .main{margin-left:0!important;width:100%!important;max-width:none!important}' +
+      'aside.sidebar{display:none!important}' +
+      '.page-layout>.main,aside.sidebar~main.main,.main-content,.main{margin-left:0!important;width:100%!important;max-width:none!important}' +
       '#sWelcome,#sSignup,#sLogin,#sDash{margin-left:0!important;min-height:100vh!important}' +
       '}' +
       '@media(max-width:900px){.page-layout>.sidebar{display:none!important}}';
