@@ -59,7 +59,8 @@ body{ font-family:Inter,system-ui,-apple-system,sans-serif; background:var(--sur
 /* ── PROVIDER ROW ── */
 .info{ padding-top:4px; }
 .provider-row{ display:flex; align-items:center; gap:8px; padding:10px 14px; background:#fff; border:1.5px solid var(--border); border-radius:10px; margin-bottom:18px; }
-.prov-avatar{ width:36px; height:36px; border-radius:50%; background:linear-gradient(135deg,var(--indigo),var(--teal)); color:#fff; display:grid; place-items:center; font-size:.9rem; font-weight:700; flex-shrink:0; }
+.prov-avatar{ width:36px; height:36px; border-radius:50%; background:linear-gradient(135deg,var(--indigo),var(--teal)); color:#fff; display:grid; place-items:center; font-size:.9rem; font-weight:700; flex-shrink:0; overflow:hidden; }
+.prov-avatar img{ width:100%; height:100%; object-fit:cover; display:block; }
 .prov-meta{ flex:1; min-width:0; }
 .prov-name{ font-size:.85rem; font-weight:600; color:var(--text); }
 .prov-loc{ font-size:.75rem; color:var(--muted); }
@@ -161,7 +162,7 @@ body{ font-family:Inter,system-ui,-apple-system,sans-serif; background:var(--sur
 }
 </style>
 <link rel="stylesheet" href="/theme.css">
-  <script src="/shared-layout.js?v=27"></script>
+  <script src="/shared-layout.js?v=29"></script>
   <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate, max-age=0">
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
@@ -288,7 +289,11 @@ function renderService(p){
   // Provider row
   var initials = sellerName.split(' ').map(function(w){ return w[0]; }).join('').slice(0,2).toUpperCase();
   html += '<div class="provider-row">';
-  html += '<div class="prov-avatar">' + esc(initials) + '</div>';
+  var rawProvAv = String(p.seller_avatar_url || '').trim();
+  var safeProvAv = /^(\/api\/files\/[a-f0-9]{24}|https?:\/\/)/i.test(rawProvAv) ? rawProvAv : '';
+  html += safeProvAv
+    ? '<div class="prov-avatar"><img src="' + esc(safeProvAv) + '" alt="' + esc(sellerName) + '" onerror="this.parentElement.textContent=\'' + esc(initials) + '\'"></div>'
+    : '<div class="prov-avatar">' + esc(initials) + '</div>';
   html += '<div class="prov-meta">';
   html += '<div class="prov-name">' + esc(sellerName) + '</div>';
   html += '<div class="prov-loc"><span class="ui-icon ui-icon-location" aria-hidden="true"></span> ' + esc(location) + '</div>';

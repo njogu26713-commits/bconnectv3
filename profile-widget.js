@@ -24,6 +24,21 @@
     return name.trim().split(/\s+/).slice(0, 2).map(function (w) { return w[0]; }).join('').toUpperCase();
   }
 
+  function escHtml(s) {
+    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  function isSafeAvatarUrl(url) {
+    if (!url || typeof url !== 'string') return false;
+    var trimmed = url.trim();
+    if (!trimmed) return false;
+    if (/^\/api\/files\/[a-f0-9]{24}$/i.test(trimmed)) return true;
+    try {
+      var parsed = new URL(trimmed, window.location.origin);
+      return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+    } catch (_) { return false; }
+  }
+
   function fetchProfile() {
     if (window.__bcProfileCache) return Promise.resolve(window.__bcProfileCache);
     var token = getToken();
@@ -143,11 +158,7 @@
     var dn   = document.getElementById('bc-pw-dname');
     if (dn) dn.textContent = name || 'Your Name';
     if (prev) {
-      if (av) {
-        prev.innerHTML = '<img src="' + av + '" onerror="this.style.display=\'none\'">';
-      } else {
-        prev.textContent = getInitials(name);
-      }
+      prev.innerHTML = avatarInnerHTML(name, av);
     }
   }
 
@@ -205,10 +216,24 @@
     .then(function (r) { return r.json(); })
     .then(function (data) {
       if (!data.success) throw new Error(data.error || 'Update failed');
-      _profile = data.profile;
-      var user = getUser();
-      if (user) { user.name = name; if (av) user.avatar_url = av; localStorage.setItem('user', JSON.stringify(user)); }
+      _profile = data.profile || { name: name, phone: phone, location: loc, avatar_url: av };
+      var user = getUser() || {};
+      user.name = name;
+      user.avatar_url = _profile.avatar_url !== undefined ? _profile.avatar_url : av;
+      try {
+        localStorage.setItem('user', JSON.stringify(user));
+        localStorage.setItem('userProfile', JSON.stringify({ name: name, email: user.email || _profile.email || '', role: user.role || _profile.role || '', avatar_url: user.avatar_url || '' }));
+        localStorage.setItem('bc-profile-cache-v1', JSON.stringify({ profile: _profile, savedAt: Date.now() }));
+        if (user.avatar_url) localStorage.setItem('landlordAvatar', user.avatar_url);
+        else localStorage.removeItem('landlordAvatar');
+      } catch (_) {}
       refreshAvatars();
+      if (typeof window.bConnectRefreshAvatar === 'function') window.bConnectRefreshAvatar(_profile);
+      try {
+        if (window.parent && window.parent !== window) {
+          window.parent.postMessage({ type: 'bc:profile-updated', profile: _profile }, window.location.origin);
+        }
+      } catch (_) {}
       msg.textContent = 'Profile updated!';
       msg.className = 'bc-pw-msg ok';
       saveBtn.textContent = 'Saved \u2713';
@@ -223,19 +248,48 @@
   }
 
   function avatarInnerHTML(name, av) {
-    if (av) return '<img src="' + av + '" alt="' + name + '" onerror="this.style.display=\'none\'">';
-    return getInitials(name);
+    var init = escHtml(getInitials(name));
+    if (isSafeAvatarUrl(av)) {
+      return '<img src="' + escHtml(av.trim()) + '" alt="' + escHtml(name) + '" onerror="this.parentElement.textContent=\'' + init + '\'">';
+    }
+    return init;
   }
 
   function refreshAvatars() {
     var user = getUser();
     var p    = _profile || {};
     var name = p.name || (user && (user.name || user.full_name)) || '';
-    var av   = p.avatar_url || (user && user.avatar_url) || '';
+    var av   = p.avatar_url !== undefined ? p.avatar_url : ((user && user.avatar_url) || '');
     var html = avatarInnerHTML(name, av);
     document.querySelectorAll('.bc-pw-avatar,.bc-pw-dbig,.bc-pw-avbig').forEach(function (el) { el.innerHTML = html; });
     document.querySelectorAll('.bc-pw-dname').forEach(function (el) { el.textContent = name; });
   }
+
+  window.bConnectProfileWidgetUpdate = function (nextProfile) {
+    if (nextProfile && typeof nextProfile === 'object') {
+      _profile = Object.assign({}, _profile || {}, nextProfile);
+    }
+    refreshAvatars();
+  };
+
+  window.addEventListener('message', function (e) {
+    if (e.origin !== window.location.origin || !e.data || e.data.type !== 'bc:profile-updated' || !e.data.profile) return;
+    window.bConnectProfileWidgetUpdate(e.data.profile);
+  });
+
+  window.addEventListener('storage', function (e) {
+    if (e.key === 'bc-profile-cache-v1' && e.newValue) {
+      try {
+        var parsed = JSON.parse(e.newValue);
+        if (parsed && parsed.profile) window.bConnectProfileWidgetUpdate(parsed.profile);
+      } catch (_) {}
+    } else if ((e.key === 'user' || e.key === 'userProfile') && e.newValue) {
+      try {
+        var u = JSON.parse(e.newValue);
+        if (u && typeof u === 'object') window.bConnectProfileWidgetUpdate(u);
+      } catch (_) {}
+    }
+  });
 
   /* ── Widget DOM (logged-in) ── */
   function buildWidget(name, role, av) {

@@ -350,7 +350,7 @@
     }
   </style>
 <link rel="stylesheet" href="/theme.css">
-  <script src="/shared-layout.js?v=27"></script>
+  <script src="/shared-layout.js?v=29"></script>
   <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate, max-age=0">
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
@@ -686,23 +686,34 @@
       });
       localStorage.setItem('user', JSON.stringify(updated));
       localStorage.setItem('userProfile', JSON.stringify({
-        name:  updated.name,
-        email: updated.email,
-        role:  updated.role || ''
+        name:       updated.name,
+        email:      updated.email,
+        role:       updated.role || '',
+        avatar_url: updated.avatar_url || ''
+      }));
+      localStorage.setItem('bc-profile-cache-v1', JSON.stringify({
+        profile: updated,
+        savedAt: Date.now()
       }));
       if (p.name) {
         localStorage.setItem('tenantName',   p.name);
         localStorage.setItem('landlordName', p.name);
       }
+      if (p.avatar_url !== undefined) {
+        if (p.avatar_url) localStorage.setItem('landlordAvatar', p.avatar_url);
+        else localStorage.removeItem('landlordAvatar');
+      }
       var td = {};
       try { td = JSON.parse(localStorage.getItem('tenant_data') || '{}'); } catch(_) {}
       td.fullName = p.name || td.fullName;
       td.email    = p.email || td.email;
+      if (p.avatar_url !== undefined) td.avatar_url = p.avatar_url;
       localStorage.setItem('tenant_data', JSON.stringify(td));
-      if (window.bConnectRefreshAvatar) window.bConnectRefreshAvatar();
+      if (window.bConnectRefreshAvatar) window.bConnectRefreshAvatar(updated);
       try {
-        if (window.parent && window.parent !== window && window.parent.bConnectRefreshAvatar) {
-          window.parent.bConnectRefreshAvatar();
+        if (window.parent && window.parent !== window) {
+          if (window.parent.bConnectRefreshAvatar) window.parent.bConnectRefreshAvatar(updated);
+          window.parent.postMessage({ type: 'bc:profile-updated', profile: updated }, window.location.origin);
         }
       } catch(_) {}
     } catch(_) {}

@@ -97,8 +97,9 @@ body.auth-mode .sidebar{display:none!important;}
   width:36px;height:36px;border-radius:50%;
   background:#0f1e3d;
   display:grid;place-items:center;
-  font-weight:700;font-size:.8rem;color:#fff;flex-shrink:0;
+  font-weight:700;font-size:.8rem;color:#fff;flex-shrink:0;overflow:hidden;
 }
+.s-av img{width:100%;height:100%;object-fit:cover;display:block;}
 .s-name{font-size:.83rem;font-weight:600;color:#fff;}
 .s-role{font-size:.7rem;color:rgba(255,255,255,.35);}
 .s-out{background:rgba(255,255,255,.07);border:none;color:rgba(255,255,255,.4);width:28px;height:28px;border-radius:7px;cursor:pointer;font-size:14px;display:flex;align-items:center;justify-content:center;transition:all .15s;flex-shrink:0;margin-left:auto;}
@@ -506,7 +507,7 @@ body.auth-mode .main{margin-left:0;}
 }
 </style>
 <link rel="stylesheet" href="/theme.css">
-  <script src="/shared-layout.js?v=27"></script>
+  <script src="/shared-layout.js?v=29"></script>
 <script>
 (function(){
   try {
@@ -1185,7 +1186,20 @@ async function loadDashboard(){
   document.getElementById('dsPropsList').innerHTML='<div style="font-size:12px;color:rgba(255,255,255,.3);padding:6px 10px;">Loading…</div>';
   if(tenantName){
     document.getElementById('dsName').textContent=tenantName;
-    document.getElementById('dsAvatar').textContent=tenantName.charAt(0).toUpperCase();
+    const tAvEl=document.getElementById('dsAvatar');
+    const tInit=tenantName.charAt(0).toUpperCase();
+    let tAv='';
+    try{
+      const td=JSON.parse(localStorage.getItem('tenant_data')||'{}');
+      const u=JSON.parse(localStorage.getItem('user')||'{}');
+      const cp=(JSON.parse(localStorage.getItem('bc-profile-cache-v1')||'{}').profile)||{};
+      tAv=cp.avatar_url||td.avatar_url||u.avatar_url||'';
+    }catch(_){}
+    const safeTAv=/^(\/api\/files\/[a-f0-9]{24}|https?:\/\/)/i.test(String(tAv||'').trim())?String(tAv).trim():'';
+    if(tAvEl){
+      if(safeTAv){tAvEl.innerHTML='';const im=document.createElement('img');im.src=safeTAv;im.alt=tenantName;im.onerror=()=>{tAvEl.textContent=tInit;};tAvEl.appendChild(im);}
+      else{tAvEl.textContent=tInit;}
+    }
     document.getElementById('dsPageTitle').textContent='Welcome back, '+tenantName.split(' ')[0];
   }
   try{properties=await getTenantProperties();}catch(e){toast(e.message,'error');properties=[];}

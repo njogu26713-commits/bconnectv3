@@ -263,8 +263,9 @@
       background: linear-gradient(135deg,#2d53b8,#1e40af);
       color: #fff; font-size: .78rem; font-weight: 800;
       display: flex; align-items: center; justify-content: center;
-      flex-shrink: 0;
+      flex-shrink: 0; overflow: hidden;
     }
+    .nav-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
     .nav-hamburger {
       display: none; background: none; border: none;
       cursor: pointer; padding: .4rem; color: #374151;
@@ -2310,7 +2311,7 @@
   </style>
 <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
 <link rel="stylesheet" href="/theme.css">
-  <script src="/shared-layout.js?v=27"></script>
+  <script src="/shared-layout.js?v=29"></script>
   <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate, max-age=0">
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
@@ -2797,8 +2798,10 @@
             container.innerHTML = fsData.sellers.map((seller) => {
               const sellerName   = seller.name;
               const avatarLetter = sellerName.charAt(0).toUpperCase() || 'S';
-              const avatarHtml   = seller.avatar_url
-                ? `<img src="${seller.avatar_url}" alt="${sellerName}" onerror="this.parentNode.innerHTML='${avatarLetter}'">`
+              const safeAv = /^(\/api\/files\/[a-f0-9]{24}|https?:\/\/)/i.test(String(seller.avatar_url || '').trim()) ? String(seller.avatar_url).trim() : '';
+              const escAv  = safeAv.replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+              const avatarHtml   = escAv
+                ? `<img src="${escAv}" alt="${String(sellerName).replace(/"/g,'&quot;')}" onerror="this.parentNode.textContent='${avatarLetter.replace(/'/g,'')}'">`
                 : avatarLetter;
               const totalLabel = seller.listingCount > (seller.listings || []).length
                 ? `${seller.listingCount} items`
@@ -2886,11 +2889,17 @@
             const location  = item.location ? `· ${item.location}` : '';
             const sellerRaw = (item.sellerName || item.seller || 'BConnect Seller').toString().trim();
             const avatarLetter = sellerRaw.charAt(0).toUpperCase() || 'S';
+            const rawSellerAv = String(item.seller_avatar_url || item.avatar_url || '').trim();
+            const safeSellerAv = /^(\/api\/files\/[a-f0-9]{24}|https?:\/\/)/i.test(rawSellerAv) ? rawSellerAv : '';
+            const escSellerAv = safeSellerAv.replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+            const sellerAvHtml = escSellerAv
+              ? `<img src="${escSellerAv}" alt="${sellerRaw.replace(/"/g,'&quot;')}" onerror="this.parentNode.textContent='${avatarLetter.replace(/'/g,'')}'">`
+              : avatarLetter;
             const data = encodeURIComponent(JSON.stringify({ title, price: priceStr, img, cat, description: item.description || item.details || '', location: item.location || '', seller: sellerRaw, isService: !!item._isService }));
             return `
               <div class="ts-slot">
                 <div class="ts-seller-row">
-                  <div class="ts-seller-avatar">${avatarLetter}</div>
+                  <div class="ts-seller-avatar">${sellerAvHtml}</div>
                   <div class="ts-seller-info">
                     <span class="ts-seller-name">${sellerRaw}</span>
                     <span class="ts-seller-sub">${cat} ${location}</span>
@@ -3370,10 +3379,26 @@
         if (token) {
           try {
             const p = JSON.parse(localStorage.getItem('userProfile') || '{}');
-            const name = p.full_name || p.name || p.email || 'Account';
-            const initials = name.split(' ').map(w => w[0]).join('').toUpperCase().slice(0, 2);
-            if (avatarEl) avatarEl.textContent = initials || '';
-            if (nameEl)   nameEl.textContent   = name.split(' ')[0];
+            const u = JSON.parse(localStorage.getItem('user') || '{}');
+            let cachedProfile = {};
+            try { cachedProfile = (JSON.parse(localStorage.getItem('bc-profile-cache-v1') || '{}').profile) || {}; } catch (_) {}
+            const name = cachedProfile.name || p.full_name || p.name || u.name || p.email || u.email || 'Account';
+            const initials = name.split(' ').map(w => w[0]).join('').toUpperCase().slice(0, 2) || 'U';
+            const av = cachedProfile.avatar_url || p.avatar_url || u.avatar_url || '';
+            if (avatarEl) {
+              const safeAv = /^(\/api\/files\/[a-f0-9]{24}|https?:\/\/)/i.test(String(av || '').trim()) ? String(av).trim() : '';
+              if (safeAv) {
+                avatarEl.innerHTML = '';
+                const img = document.createElement('img');
+                img.src = safeAv;
+                img.alt = name;
+                img.onerror = () => { avatarEl.textContent = initials; };
+                avatarEl.appendChild(img);
+              } else {
+                avatarEl.textContent = initials;
+              }
+            }
+            if (nameEl) nameEl.textContent = name.split(' ')[0];
           } catch(_) {}
           if (signinEl) signinEl.style.display = 'none';
           if (registerEl) registerEl.style.display = 'none';

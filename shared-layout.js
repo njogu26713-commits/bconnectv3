@@ -702,6 +702,70 @@
   }
   var PROFILE_CACHE_KEY = 'bc-profile-cache-v1';
   var PROFILE_CACHE_TTL = 5 * 60 * 1000;
+  function isSafeAvatarUrl(url) {
+    if (!url || typeof url !== 'string') return false;
+    var trimmed = url.trim();
+    if (!trimmed) return false;
+    if (/^\/api\/files\/[a-f0-9]{24}$/i.test(trimmed)) return true;
+    try {
+      var parsed = new URL(trimmed, window.location.origin);
+      return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+    } catch (_) { return false; }
+  }
+  function persistProfileLocal(profile) {
+    if (!profile) return;
+    try { localStorage.setItem(PROFILE_CACHE_KEY, JSON.stringify({ profile: profile, savedAt: Date.now() })); } catch (_) {}
+    try {
+      var existing = JSON.parse(localStorage.getItem('user') || '{}');
+      var merged = Object.assign({}, existing, {
+        name: profile.name || profile.full_name || existing.name,
+        email: profile.email || existing.email,
+        phone: profile.phone !== undefined ? profile.phone : existing.phone,
+        role: profile.role || existing.role,
+        avatar_url: profile.avatar_url !== undefined ? profile.avatar_url : existing.avatar_url
+      });
+      localStorage.setItem('user', JSON.stringify(merged));
+      localStorage.setItem('userProfile', JSON.stringify({
+        name: merged.name || '',
+        email: merged.email || '',
+        role: merged.role || '',
+        avatar_url: merged.avatar_url || ''
+      }));
+      if (profile.avatar_url !== undefined) {
+        if (profile.avatar_url) localStorage.setItem('landlordAvatar', profile.avatar_url);
+        else localStorage.removeItem('landlordAvatar');
+      }
+    } catch (_) {}
+  }
+  function updateHeaderAvatarEl(profile) {
+    var wrap = document.getElementById('bc-user-avatar');
+    if (!wrap || !profile) return;
+    var cur = wrap.querySelector('#bc-avatar-img, #bc-avatar-initials');
+    var name = profile.name || profile.full_name || 'U';
+    var nextEl;
+    if (isSafeAvatarUrl(profile.avatar_url)) {
+      nextEl = document.createElement('img');
+      nextEl.id = 'bc-avatar-img';
+      nextEl.src = profile.avatar_url;
+      nextEl.alt = name;
+      nextEl.onerror = function() {
+        var init = document.createElement('div');
+        init.id = 'bc-avatar-initials';
+        init.textContent = name.charAt(0).toUpperCase();
+        if (nextEl.parentNode === wrap) wrap.replaceChild(init, nextEl);
+      };
+    } else {
+      nextEl = document.createElement('div');
+      nextEl.id = 'bc-avatar-initials';
+      nextEl.textContent = name.charAt(0).toUpperCase();
+    }
+    if (cur) wrap.replaceChild(nextEl, cur);
+    else wrap.insertBefore(nextEl, wrap.firstChild);
+    var nameEl = wrap.querySelector('#bc-avatar-name');
+    if (nameEl && (profile.name || profile.full_name)) {
+      nameEl.textContent = (profile.name || profile.full_name).split(' ')[0];
+    }
+  }
   function applyProfile(profile) {
     if (!profile) return;
     window.__bcProfileCache = profile;
@@ -717,8 +781,11 @@
         nav.appendChild(dashLink);
       }
     }
+    updateHeaderAvatarEl(profile);
+    var safeAv = isSafeAvatarUrl(profile.avatar_url) ? profile.avatar_url : '';
     document.querySelectorAll('[data-user-avatar]').forEach(function(el) {
-      if (profile.avatar_url) { el.src = profile.avatar_url; el.style.display = ''; }
+      if (safeAv) { el.src = safeAv; el.style.display = ''; }
+      else { el.removeAttribute('src'); el.style.display = 'none'; }
     });
     document.querySelectorAll('[data-user-name]').forEach(function(el) {
       el.textContent = profile.name || profile.full_name || '';
@@ -726,15 +793,24 @@
     document.querySelectorAll('[data-user-initials]').forEach(function(el) {
       el.textContent = (profile.name || profile.full_name || 'U')[0].toUpperCase();
     });
+    if (typeof window.bConnectProfileWidgetUpdate === 'function') {
+      window.bConnectProfileWidgetUpdate(profile);
+    }
   }
-  function loadUserAvatar() {
+  function loadUserAvatar(forceOrProfile) {
+    if (forceOrProfile && typeof forceOrProfile === 'object') {
+      persistProfileLocal(forceOrProfile);
+      applyProfile(forceOrProfile);
+      return;
+    }
+    var forceRefresh = forceOrProfile === true;
     var token = getAuthToken();
     if (!token) { updateAdminLink(null); return; }
     var cached = null;
     try { cached = JSON.parse(localStorage.getItem(PROFILE_CACHE_KEY) || 'null'); } catch (_) {}
     if (cached && cached.profile) {
       applyProfile(cached.profile);
-      if (cached.savedAt && Date.now() - cached.savedAt < PROFILE_CACHE_TTL) return;
+      if (!forceRefresh && cached.savedAt && Date.now() - cached.savedAt < PROFILE_CACHE_TTL) return;
     }
     function fetchOwnProfile() {
       fetch('/api/profile', {
@@ -743,28 +819,51 @@
       .then(function(r) { return r.ok ? r.json() : null; })
       .then(function(data) {
         if (!data || !data.profile) return;
+        persistProfileLocal(data.profile);
         applyProfile(data.profile);
-        try { localStorage.setItem(PROFILE_CACHE_KEY, JSON.stringify({ profile: data.profile, savedAt: Date.now() })); } catch (_) {}
       })
       .catch(function() {});
     }
-    var profileHomeSrc = window._homeSecondaryPromise || window._homeDataPromise;
-    if (profileHomeSrc) {
-      profileHomeSrc.then(function(home) {
-        if (home && home.viewer && home.viewer.profile) {
-          applyProfile(home.viewer.profile);
-          try { localStorage.setItem(PROFILE_CACHE_KEY, JSON.stringify({ profile: home.viewer.profile, savedAt: Date.now() })); } catch (_) {}
-          return;
-        }
-        fetchOwnProfile();
-      }).catch(fetchOwnProfile);
-      return;
+    if (!forceRefresh) {
+      var profileHomeSrc = window._homeSecondaryPromise || window._homeDataPromise;
+      if (profileHomeSrc) {
+        profileHomeSrc.then(function(home) {
+          if (home && home.viewer && home.viewer.profile) {
+            persistProfileLocal(home.viewer.profile);
+            applyProfile(home.viewer.profile);
+            return;
+          }
+          fetchOwnProfile();
+        }).catch(fetchOwnProfile);
+        return;
+      }
     }
     fetchOwnProfile();
   }
 
+  window.addEventListener('message', function(e) {
+    if (e.origin !== window.location.origin || !e.data || e.data.type !== 'bc:profile-updated' || !e.data.profile) return;
+    window.__bcProfileCache = e.data.profile;
+    applyProfile(e.data.profile);
+  });
+  window.addEventListener('storage', function(e) {
+    if (e.key === PROFILE_CACHE_KEY && e.newValue) {
+      try {
+        var parsed = JSON.parse(e.newValue);
+        if (parsed && parsed.profile) applyProfile(parsed.profile);
+      } catch (_) {}
+    } else if ((e.key === 'user' || e.key === 'userProfile') && e.newValue) {
+      try {
+        var u = JSON.parse(e.newValue);
+        if (u && typeof u === 'object') applyProfile(u);
+      } catch (_) {}
+    }
+  });
+
   // Expose global refresh so profile page can call it after saving
-  window.bConnectRefreshAvatar = loadUserAvatar;
+  window.bConnectRefreshAvatar = function(nextProfile) {
+    loadUserAvatar(nextProfile && typeof nextProfile === 'object' ? nextProfile : true);
+  };
 
 
   var BOTTOM_NAV_ITEMS = [

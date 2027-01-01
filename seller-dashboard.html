@@ -439,7 +439,7 @@ tbody tr:last-child td { border-bottom: none; }
 }
 </style>
 <link rel="stylesheet" href="/theme.css">
-  <script src="/shared-layout.js?v=27"></script>
+  <script src="/shared-layout.js?v=29"></script>
   <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate, max-age=0">
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
@@ -1557,12 +1557,27 @@ function setUserUI(user) {
   document.getElementById('sidebarRole').textContent = role;
   document.getElementById('pageTitle').textContent   = `${greet}, ${name.split(' ')[0]} `;
 
+  const safeAvatarUrl = (url) => {
+    const t = String(url || '').trim();
+    return /^(\/api\/files\/[a-f0-9]{24}|https?:\/\/)/i.test(t) ? t : '';
+  };
+  const applyAv = (el, url, fallback) => {
+    if (!el) return;
+    const clean = safeAvatarUrl(url);
+    if (clean) {
+      el.innerHTML = '';
+      const img = document.createElement('img');
+      img.src = clean;
+      img.alt = 'avatar';
+      img.onerror = () => { el.textContent = fallback; };
+      el.appendChild(img);
+    } else {
+      el.textContent = fallback;
+    }
+  };
+
   const avatarEl = document.getElementById('sidebarAvatar');
-  if (user.avatar_url) {
-    avatarEl.innerHTML = `<img src="${user.avatar_url}" alt="avatar" onerror="this.parentElement.textContent='${name.charAt(0).toUpperCase()}'">`;
-  } else {
-    avatarEl.textContent = name.charAt(0).toUpperCase();
-  }
+  applyAv(avatarEl, user.avatar_url, name.charAt(0).toUpperCase());
 
   // Settings page
   document.getElementById('settingsName').textContent  = name;
@@ -1575,11 +1590,7 @@ function setUserUI(user) {
   document.getElementById('settingsMemberSince').textContent = user.created_at ? new Date(user.created_at).toLocaleDateString('en-KE', { year: 'numeric', month: 'long' }) : '';
 
   const settAvatar = document.getElementById('settingsAvatar');
-  if (user.avatar_url) {
-    settAvatar.innerHTML = `<img src="${user.avatar_url}" alt="avatar" onerror="this.parentElement.textContent='${name.charAt(0).toUpperCase()}'">`;
-  } else {
-    settAvatar.textContent = name.charAt(0).toUpperCase();
-  }
+  applyAv(settAvatar, user.avatar_url, name.charAt(0).toUpperCase());
 }
 
 //  DASHBOARD 
@@ -2400,8 +2411,19 @@ async function saveSettings() {
 
   if (data.error) { showToast(data.error, 'error'); return; }
   showToast('Profile saved!', 'success');
-  if (data.profile) setUserUI(data.profile);
-  else { currentUser = { ...currentUser, name, phone_number: phone, avatar_url: avatarUrl, location }; setUserUI(currentUser); }
+  const nextProfile = data.profile || { ...currentUser, name, phone_number: phone, avatar_url: avatarUrl, location };
+  currentUser = nextProfile;
+  setUserUI(nextProfile);
+  try {
+    const existing = JSON.parse(localStorage.getItem('user') || '{}');
+    const merged = { ...existing, ...nextProfile, avatar_url: nextProfile.avatar_url !== undefined ? nextProfile.avatar_url : avatarUrl };
+    localStorage.setItem('user', JSON.stringify(merged));
+    localStorage.setItem('userProfile', JSON.stringify({ name: merged.name || name, email: merged.email || '', role: merged.role || '', avatar_url: merged.avatar_url || '' }));
+    localStorage.setItem('bc-profile-cache-v1', JSON.stringify({ profile: merged, savedAt: Date.now() }));
+    if (merged.avatar_url) localStorage.setItem('landlordAvatar', merged.avatar_url);
+    else localStorage.removeItem('landlordAvatar');
+    if (typeof window.bConnectRefreshAvatar === 'function') window.bConnectRefreshAvatar(merged);
+  } catch (_) {}
 }
 
 //  MOBILE SIDEBAR TOGGLE 

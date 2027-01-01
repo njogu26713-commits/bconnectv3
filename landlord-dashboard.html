@@ -278,7 +278,8 @@ body:not(.portal-verified) #sLogin{margin-left:0!important;}
 .tenant-row{display:flex;align-items:center;gap:10px;padding:10px 8px;border-bottom:1px solid var(--border);transition:background var(--transition);border-radius:8px;cursor:pointer;}
 .tenant-row:hover{background:var(--bg3);}
 .tenant-row:last-child{border-bottom:none;}
-.t-avatar{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-size:.72rem;font-weight:700;color:#fff;flex-shrink:0;}
+.t-avatar{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-size:.72rem;font-weight:700;color:#fff;flex-shrink:0;overflow:hidden;}
+.t-avatar img{width:100%;height:100%;object-fit:cover;display:block;}
 .t-name{font-size:.85rem;font-weight:500;color:var(--text);}
 .t-unit{font-size:.72rem;color:var(--text3);}
 .t-status{margin-left:auto;font-size:.68rem;font-weight:700;padding:3px 9px;border-radius:20px;white-space:nowrap;}
@@ -541,7 +542,7 @@ body:not(.portal-verified) #sLogin{margin-left:0!important;}
 }
 </style>
 <link rel="stylesheet" href="/theme.css">
-  <script src="/shared-layout.js?v=27"></script>
+  <script src="/shared-layout.js?v=29"></script>
 <script>
 // Fail closed: portal chrome is hidden until the server confirms landlord approval.
 </script>
@@ -1282,12 +1283,36 @@ async function saveLandlordProfile() {
   if (phone) localStorage.setItem('landlordPhone', phone);
   if (loc)   localStorage.setItem('landlordLocation', loc);
   if (av)    localStorage.setItem('landlordAvatar', av);
+  else       localStorage.removeItem('landlordAvatar');
   landlordName = name;
   document.getElementById('dsName').textContent = name;
   const av2 = document.getElementById('dsAvatar');
-  if (av) { av2.innerHTML = `<img src="${av}" style="width:100%;height:100%;border-radius:50%;object-fit:cover" onerror="this.textContent='${name.charAt(0).toUpperCase()}'">`; }
-  else { av2.textContent = name.charAt(0).toUpperCase(); }
+  const safeAv = /^(\/api\/files\/[a-f0-9]{24}|https?:\/\/)/i.test(String(av || '').trim()) ? String(av).trim() : '';
+  if (av2) {
+    if (safeAv) {
+      av2.innerHTML = '';
+      const img = document.createElement('img');
+      img.src = safeAv;
+      img.alt = name;
+      img.style.cssText = 'width:100%;height:100%;border-radius:50%;object-fit:cover;display:block';
+      img.onerror = () => { av2.textContent = name.charAt(0).toUpperCase(); };
+      av2.appendChild(img);
+    } else {
+      av2.textContent = name.charAt(0).toUpperCase();
+    }
+  }
   try { await api('/api/landlord/profile', { method:'PUT', body: JSON.stringify({ name, phone, location: loc, avatar_url: av }) }); } catch(e) {}
+  try {
+    const existing = JSON.parse(localStorage.getItem('user') || '{}');
+    const merged = { ...existing, name, phone, location: loc, avatar_url: safeAv };
+    localStorage.setItem('user', JSON.stringify(merged));
+    localStorage.setItem('userProfile', JSON.stringify({ name, email: merged.email || '', role: merged.role || '', avatar_url: safeAv }));
+    localStorage.setItem('bc-profile-cache-v1', JSON.stringify({ profile: merged, savedAt: Date.now() }));
+    if (typeof window.bConnectRefreshAvatar === 'function') window.bConnectRefreshAvatar(merged);
+    if (window.parent && window.parent !== window) {
+      window.parent.postMessage({ type: 'bc:profile-updated', profile: merged }, window.location.origin);
+    }
+  } catch (_) {}
   toast('Profile updated!','success');
   closeModal('profileModal');
 }
@@ -1483,7 +1508,19 @@ async function loadDashboard(){
   document.getElementById('dsPropsList').innerHTML='<div style="font-size:12px;color:var(--text3);padding:8px 12px;">Loading…</div>';
   if(landlordName){
     document.getElementById('dsName').textContent=landlordName;
-    document.getElementById('dsAvatar').textContent=landlordName.charAt(0).toUpperCase();
+    const dsAvEl=document.getElementById('dsAvatar');
+    const dsInit=landlordName.charAt(0).toUpperCase();
+    let lAv='';
+    try{
+      const cp=(JSON.parse(localStorage.getItem('bc-profile-cache-v1')||'{}').profile)||{};
+      const u=JSON.parse(localStorage.getItem('user')||'{}');
+      lAv=cp.avatar_url||localStorage.getItem('landlordAvatar')||u.avatar_url||'';
+    }catch(_){}
+    const safeLAv=/^(\/api\/files\/[a-f0-9]{24}|https?:\/\/)/i.test(String(lAv||'').trim())?String(lAv).trim():'';
+    if(dsAvEl){
+      if(safeLAv){dsAvEl.innerHTML='';const im=document.createElement('img');im.src=safeLAv;im.alt=landlordName;im.style.cssText='width:100%;height:100%;border-radius:50%;object-fit:cover;display:block';im.onerror=()=>{dsAvEl.textContent=dsInit;};dsAvEl.appendChild(im);}
+      else{dsAvEl.textContent=dsInit;}
+    }
     const hr=new Date().getHours();
     const greetEl=document.getElementById('pd_greeting');
     if(greetEl)greetEl.textContent=(hr<12?'Good morning':hr<17?'Good afternoon':'Good evening')+', '+landlordName.split(' ')[0]+' ';
@@ -1629,8 +1666,14 @@ function renderPvTenantList(filter){
     const statusLabel=monthPaid>=rent?'paid':monthPaid>0?'due':'late';
     const color=avColor(t.fullName||'?');
     const safeName=esc(t.fullName||'').replace(/'/g,"\\'");
+    const rawTAv=String(t.avatar_url||'').trim();
+    const safeTAv=/^(\/api\/files\/[a-f0-9]{24}|https?:\/\/)/i.test(rawTAv)?rawTAv:'';
+    const tInit=initials(t.fullName||'?');
+    const tAvHtml=safeTAv
+      ? `<img src="${esc(safeTAv)}" alt="${esc(t.fullName||'Tenant')}" onerror="this.parentElement.textContent='${esc(tInit)}'">`
+      : tInit;
     return`<div class="tenant-row" onclick="openTenantPayHist('${tid}','${safeName}')">
-      <div class="t-avatar" style="background:${color}">${initials(t.fullName||'?')}</div>
+      <div class="t-avatar" style="background:${color}">${tAvHtml}</div>
       <div style="flex:1;min-width:0;">
         <div class="t-name">${esc(t.fullName||'Unknown')}</div>
         <div class="t-unit">${rent?'KES '+rent.toLocaleString()+'/mo':''}</div>

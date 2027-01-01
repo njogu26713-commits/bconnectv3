@@ -887,28 +887,67 @@ function isVerifiedBusinessSeller(profile) {
   return profile.verified_business === true || profile.is_verified_business === true;
 }
 
+function sanitizePublicAvatarUrl(value) {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (/^\/api\/files\/[a-f0-9]{24}$/i.test(trimmed)) return trimmed;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') return trimmed;
+  } catch (_) {}
+  return null;
+}
+
+async function syncAvatarAcrossCollections(lookupId, email, avatarUrl) {
+  if (!db) return;
+  const now = new Date();
+  const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+  const tenantOr = [{ _id: lookupId }, { profileId: lookupId }];
+  const landlordOr = [{ _id: lookupId }, { profileId: lookupId }];
+  const profileOr = [{ _id: lookupId }];
+  if (normalizedEmail) {
+    tenantOr.push({ email: normalizedEmail });
+    landlordOr.push({ email: normalizedEmail });
+    profileOr.push({ email: normalizedEmail });
+  }
+  await Promise.all([
+    db.collection('profiles').updateMany({ $or: profileOr }, { $set: { avatar_url: avatarUrl, updated_at: now } }).catch(() => {}),
+    db.collection('tenants').updateMany({ $or: tenantOr }, { $set: { avatar_url: avatarUrl, updatedAt: now } }).catch(() => {}),
+    db.collection('landlords').updateMany({ $or: landlordOr }, { $set: { avatar_url: avatarUrl, updatedAt: now } }).catch(() => {})
+  ]);
+  invalidateHomepageCache();
+}
+
 async function attachSellerBadges(items) {
   if (!db || !Array.isArray(items) || items.length === 0) return items;
   const sellerIds = [...new Set(items.map(item => item && item.seller_id ? String(item.seller_id).trim() : '').filter(Boolean))];
-  if (sellerIds.length === 0) return items.map(item => ({ ...item, seller_verified_business: false }));
+  if (sellerIds.length === 0) return items.map(item => ({ ...item, seller_verified_business: false, seller_avatar_url: null }));
   const oids = sellerIds.map(id => { try { return new ObjectId(id); } catch (_) { return null; } }).filter(Boolean);
   const badgeMap = new Map();
+  const avatarMap = new Map();
   if (oids.length > 0) {
     try {
       const profiles = await db.collection('profiles')
-        .find({ _id: { $in: oids } }, { projection: { _id: 1, role: 1, email: 1, verified_business: 1, is_verified_business: 1 } })
+        .find({ _id: { $in: oids } }, { projection: { _id: 1, role: 1, email: 1, verified_business: 1, is_verified_business: 1, avatar_url: 1 } })
         .toArray();
       for (const p of profiles) {
-        badgeMap.set(String(p._id), isVerifiedBusinessSeller(p));
+        const key = String(p._id);
+        badgeMap.set(key, isVerifiedBusinessSeller(p));
+        avatarMap.set(key, sanitizePublicAvatarUrl(p.avatar_url));
       }
     } catch (err) {
       console.warn('[WARN] Failed to resolve seller badges:', err && err.message);
     }
   }
-  return items.map(item => ({
-    ...item,
-    seller_verified_business: item && item.seller_id ? Boolean(badgeMap.get(String(item.seller_id))) : false
-  }));
+  return items.map(item => {
+    const sid = item && item.seller_id ? String(item.seller_id) : '';
+    return {
+      ...item,
+      seller_verified_business: sid ? Boolean(badgeMap.get(sid)) : false,
+      seller_avatar_url: sid ? (avatarMap.get(sid) || null) : null
+    };
+  });
 }
 
 const ADMIN_FINANCE_PATHS = [
@@ -3742,7 +3781,8 @@ app.put('/api/profile', verifyToken, async (req, res) => {
     }
 
     // Determine which collection this user belongs to
-    const inProfiles = await db.collection('profiles').findOne({ _id: lookupId }, { projection: { _id: 1 } });
+    const inProfiles = await db.collection('profiles').findOne({ _id: lookupId }, { projection: { _id: 1, email: 1 } });
+    let userEmail = inProfiles ? (inProfiles.email || '') : '';
     if (inProfiles) {
       await db.collection('profiles').updateOne({ _id: lookupId }, { $set: updates });
       // Also sync fullName on any linked tenant doc
@@ -3751,11 +3791,16 @@ app.put('/api/profile', verifyToken, async (req, res) => {
       }
     } else {
       // Legacy tenant-only account — update in tenants collection
+      const tenantDoc = await db.collection('tenants').findOne({ _id: lookupId }, { projection: { email: 1 } });
+      if (tenantDoc) userEmail = tenantDoc.email || '';
       const tenantUpdates = { updatedAt: new Date() };
       if (updates.name) tenantUpdates.fullName = updates.name;
       if (updates.phone) tenantUpdates.phone = updates.phone;
       if (updates.avatar_url !== undefined) tenantUpdates.avatar_url = updates.avatar_url;
       await db.collection('tenants').updateOne({ _id: lookupId }, { $set: tenantUpdates });
+    }
+    if (updates.avatar_url !== undefined) {
+      await syncAvatarAcrossCollections(lookupId, userEmail, updates.avatar_url);
     }
 
     // Re-fetch and return normalized profile
@@ -6737,6 +6782,7 @@ app.post('/api/auth/login', async (req, res) => {
         email: user.email,
         name: user.full_name,
         role: user.role,
+        avatar_url: sanitizePublicAvatarUrl(user.avatar_url) || null,
         ...(resolveAdminRole(user) && { adminRole: resolveAdminRole(user) }),
       },
     });
@@ -8904,7 +8950,7 @@ app.get('/api/landlord/me', requireAuth, async (req, res) => {
       email: landlord.email,
       phone: landlord.phone || '',
       location: landlord.location || '',
-      avatar_url: landlord.avatar_url || '',
+      avatar_url: sanitizePublicAvatarUrl(landlord.avatar_url) || sanitizePublicAvatarUrl(req.user.avatar_url) || '',
       created_at: landlord.createdAt || landlord.created_at
     });
   } catch (e) {
@@ -8936,9 +8982,18 @@ app.put('/api/landlord/profile', requireAuth, async (req, res) => {
     if (name) updates.fullName = name.trim();
     if (phone !== undefined) updates.phone = phone.trim();
     if (location !== undefined) updates.location = location.trim();
-    if (avatar_url !== undefined) updates.avatar_url = avatar_url.trim();
-    await db.collection('landlords').updateOne({ _id: req.user._id }, { $set: updates });
-    return res.json({ success: true });
+    if (avatar_url !== undefined) {
+      if (typeof avatar_url !== 'string') return res.status(400).json({ error: 'Invalid avatar URL' });
+      const trimmedAvatar = avatar_url.trim();
+      const safeAvatar = trimmedAvatar === '' ? '' : sanitizePublicAvatarUrl(trimmedAvatar);
+      if (trimmedAvatar !== '' && !safeAvatar) return res.status(400).json({ error: 'Invalid avatar URL' });
+      updates.avatar_url = safeAvatar || '';
+    }
+    await db.collection('landlords').updateOne({ $or: [{ _id: req.user._id }, { profileId: req.user._id }, { email: req.user.email }] }, { $set: updates });
+    if (updates.avatar_url !== undefined) {
+      await syncAvatarAcrossCollections(req.user._id, req.user.email, updates.avatar_url);
+    }
+    return res.json({ success: true, avatar_url: updates.avatar_url });
   } catch (e) {
     return res.status(500).json({ error: 'Failed to update profile' });
   }
@@ -9167,7 +9222,8 @@ app.get('/api/landlord/properties/:id/tenants', verifyToken, async (req, res) =>
     const profilesById = new Map(profileDocs.map(p => [p._id.toString(), {
       fullName: p.name || p.full_name || p.fullName || p.email || '',
       email: p.email || null,
-      phone: p.phone || null
+      phone: p.phone || null,
+      avatar_url: sanitizePublicAvatarUrl(p.avatar_url) || null
     }]));
 
     const tenants = links.map(l => {
@@ -9180,8 +9236,9 @@ app.get('/api/landlord/properties/:id/tenants', verifyToken, async (req, res) =>
         id: l._id.toString(),
         tenantId: key,
         fullName: name,
-        email: t.email || null,
-        phone: t.phone || null,
+        email: t.email || p.email || null,
+        phone: t.phone || p.phone || null,
+        avatar_url: p.avatar_url || sanitizePublicAvatarUrl(t.avatar_url) || null,
         monthlyRent: l.monthlyRent || 0,
         linkedDate: l.linkedDate,
         status: l.status || 'active'
@@ -11792,20 +11849,20 @@ app.post('/api/upload/avatar', verifyToken, (req, res, next) => {
     if (db) {
       let lookupId;
       try { lookupId = new ObjectId(req.userId); } catch (_) { lookupId = req.userId; }
-      const inProfiles = await db.collection('profiles').findOne({ _id: lookupId }, { projection: { _id: 1 } });
-      if (inProfiles) {
-        await db.collection('profiles').updateOne({ _id: lookupId }, { $set: { avatar_url: avatarUrl, updated_at: new Date() } });
-      } else {
-        await db.collection('tenants').updateOne({ _id: lookupId }, { $set: { avatar_url: avatarUrl, updatedAt: new Date() } });
-      }
       let rawProfile = await db.collection('profiles').findOne({ _id: lookupId });
+      let userEmail = rawProfile ? (rawProfile.email || '') : '';
       if (!rawProfile) {
         const t = await db.collection('tenants').findOne({ _id: lookupId }, { projection: { password: 0 } });
-        if (t) rawProfile = { _id: t._id, name: t.fullName || '', full_name: t.fullName || '', email: t.email || '', phone: t.phone || '', avatar_url: t.avatar_url || null, role: 'tenant' };
+        if (t) {
+          userEmail = t.email || '';
+          rawProfile = { _id: t._id, name: t.fullName || '', full_name: t.fullName || '', email: t.email || '', phone: t.phone || '', avatar_url: avatarUrl, role: 'tenant' };
+        }
       }
+      await syncAvatarAcrossCollections(lookupId, userEmail, avatarUrl);
+      rawProfile = await db.collection('profiles').findOne({ _id: lookupId }) || rawProfile;
       if (rawProfile) {
         const { password: _pw, ...rest } = rawProfile;
-        safeProfile = { ...rest, name: rest.name || rest.full_name || '' };
+        safeProfile = { ...rest, avatar_url: avatarUrl, name: rest.name || rest.full_name || '' };
       }
     }
 

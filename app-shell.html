@@ -91,7 +91,7 @@
       window.__bcActivePage = p;
     })();
   </script>
-  <script src="/shared-layout.js?v=28"></script>
+  <script src="/shared-layout.js?v=29"></script>
 </head>
 <body>
   <div id="bc-shell-loader" aria-hidden="true"></div>
@@ -495,6 +495,15 @@
             }
           }
         }
+      } else if (e.data.type === 'bc:profile-updated' && e.data.profile) {
+        if (typeof window.bConnectRefreshAvatar === 'function') window.bConnectRefreshAvatar(e.data.profile);
+        framePool.forEach(function (entry) {
+          try {
+            if (entry.iframe && entry.iframe.contentWindow) {
+              entry.iframe.contentWindow.postMessage({ type: 'bc:profile-updated', profile: e.data.profile }, window.location.origin);
+            }
+          } catch (_) {}
+        });
       }
     });
 

@@ -134,8 +134,9 @@ body{
   width:32px;height:32px;border-radius:50%;
   background:var(--navy);color:#fff;
   display:grid;place-items:center;
-  font-size:.8rem;font-weight:700;flex-shrink:0;
+  font-size:.8rem;font-weight:700;flex-shrink:0;overflow:hidden;
 }
+.seller-avatar img{width:100%;height:100%;object-fit:cover;display:block}
 .seller-meta{flex:1;min-width:0}
 .seller-name{font-size:.85rem;font-weight:600;color:var(--text)}
 .seller-location{font-size:.75rem;color:var(--muted)}
@@ -376,7 +377,7 @@ body{
 }
 </style>
 <link rel="stylesheet" href="/theme.css">
-  <script src="/shared-layout.js?v=27"></script>
+  <script src="/shared-layout.js?v=29"></script>
   <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate, max-age=0">
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
@@ -531,7 +532,11 @@ function renderProduct(p){
   // Seller row
   var initials = (sellerName||'S').charAt(0).toUpperCase();
   html += '<div class="seller-row">';
-  html += '<div class="seller-avatar">' + esc(initials) + '</div>';
+  var rawSellerAv = String(p.seller_avatar_url || '').trim();
+  var safeSellerAv = /^(\/api\/files\/[a-f0-9]{24}|https?:\/\/)/i.test(rawSellerAv) ? rawSellerAv : '';
+  html += safeSellerAv
+    ? '<div class="seller-avatar"><img src="' + esc(safeSellerAv) + '" alt="' + esc(sellerName) + '" onerror="this.parentElement.textContent=\'' + esc(initials) + '\'"></div>'
+    : '<div class="seller-avatar">' + esc(initials) + '</div>';
   html += '<div class="seller-meta">';
   html += '<div class="seller-name">' + esc(sellerName) + '</div>';
   html += '<div class="seller-location"><span class="ui-icon ui-icon-location" aria-hidden="true"></span> ' + esc(location) + '</div>';
